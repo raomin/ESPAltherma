@@ -384,6 +384,8 @@ static void statusJson(JsonDocument &doc)
     hp["unit"] = (const char *)unitMeter.model; // the unit's own model name, as on its name plate
   if (unitMeter.waterBarMapped() && unitMeter.waterBarKnown)
     hp["water_bar"] = serialized(String(unitMeter.waterBar, 2)); // the Hybrid's boiler, where the board has it
+  if (unitMeter.status == CONTROL_READY && unitMeter.disinfection >= 0)
+    hp["disinfection"] = unitMeter.disinfection == 1; // a scheduled disinfection of the tank running
   hp["values"] = converter.activeCount;
   hp["last_poll"] = lastPollMs ? (long)((millis() - lastPollMs) / 1000) : -1;
   hp["restarting"] = unitGuard.holding; // the polls are kept back while the unit restarts: the values are the last good ones
