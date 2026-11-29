@@ -159,6 +159,7 @@ void setupMqttClient()
   haDeviceId = mqttTopics.deviceId;
   haDeviceName = mqttTopics.deviceName;
   haAttrTopic = mqttTopics.attr;
+  haLwtTopic = mqttTopics.lwt;
   mqttSerial.begin(&client, mqttTopics.log);
   if (config.mqttTls)
   {
@@ -911,6 +912,7 @@ void publishHomeAssistantDeviceDiscovery()
   const size_t count = snapshot.count;
   const char *topic = mqttTopics.cfgDevice;
   haBinaryAsNumber = config.binaryAsNumber; // binary sensors then read 1/0
+  haExpireAfterSeconds = (config.frequency / 1000) * 4; // tracks the configured poll interval
   const std::vector<HaComponent> components = haSnapshotComponents(snapshot);
   const std::vector<HaComponent> removed = haAnnounced.removed(components);
 

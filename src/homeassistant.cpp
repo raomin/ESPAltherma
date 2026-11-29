@@ -10,6 +10,8 @@ const char *haDeviceId = "espaltherma-mqtt-discovery";
 const char *haDeviceName = "Daikin Altherma via ESPAltherma";
 const char *haDeviceModel = "Altherma";
 const char *haAttrTopic = "espaltherma/ATTR";
+const char *haLwtTopic = "espaltherma/LWT";
+unsigned int haExpireAfterSeconds = 120;
 const char *haHostname = "ESPAltherma";
 
 // The board's name on the network is free text ("Heat pump cellar" is one): only a name made of letters, digits,
@@ -37,9 +39,14 @@ static std::string discoveryStart(const char *model)
            "\",\"sw\":\"" ESPALTHERMA_VERSION "\",\"url\":\"https://github.com/raomin/ESPAltherma/\"},\"cmps\":{";
 }
 
+// Availability is given once at the root: Home Assistant merges the shared options into every
+// component, so each entity follows the will on the LWT topic instead of keeping its last reading
+// on screen after the board goes away.
 static std::string discoveryEnd()
 {
-    return std::string("},\"stat_t\":\"") + haAttrTopic + "\",\"qos\": 2}";
+    return std::string("},\"avty_t\":\"") + haLwtTopic +
+           "\",\"pl_avail\":\"Online\",\"pl_not_avail\":\"Offline\""
+           ",\"stat_t\":\"" + haAttrTopic + "\",\"qos\": 2}";
 }
 
 #define ESP_SENSOR_M5BATV 999
@@ -192,6 +199,10 @@ std::string makeSensorJson(const LabelDef &label, bool isDiagnostic)
     {
         json += "\"stat_cla\":\"measurement\",";
     }
+    // A reading that stops arriving expires, so a board that hangs while holding its MQTT
+    // connection open does not leave Home Assistant showing stale values indefinitely. The will
+    // only covers a dropped connection. Four missed polls, so a slow frequency is not flagged.
+    json += "\"exp_aft\":" + std::to_string(haExpireAfterSeconds) + ",";
     json += "\"val_tpl\":\"{{value_json['";
     json += label.label;
     json += "']";
