@@ -282,12 +282,21 @@ You can also [sponsor this project](https://github.com/sponsors/raomin/) (ie reg
 
 ## ❤ Sponsors ❤
 
-<a href="https://github.com/DasUrmel">@DasUrmel (Thorsten Seidel)</a><br/>
-<a href="https://github.com/lotterbach1">@lotterbach1</a><br/>
-<a href="https://github.com/vtxray">@vtxray</a><br/>
-<a href="https://github.com/sponsors/raomin/"><b>You..?</b></a><br/>
+A HUGE thanks and lots of 💘 to the top sponsors of ESPAltherma:
 
-With thanks to the former sponsors: <a href="https://github.com/gerione">@gerione</a>, <a href="https://github.com/kloni">@retrack (Antoine Coetsier)</a>, <a href="https://github.com/EvertJob">@EvertJob (toppe)</a>, <a href="https://github.com/FusisCaesar">@FusisCaesar</a>, <a href="https://github.com/Mychel60">Michael</a>.
+- **Chris Wilson** ([@qris](https://github.com/qris))
+- **Antoine Coetsier** ([@retrack](https://github.com/retrack))
+- **[@vtxray](https://github.com/vtxray)**
+- **Tom Klonikowski** ([@kloni](https://github.com/kloni))
+- **toppe** ([@EvertJob](https://github.com/EvertJob))
+- **[@freddydeschepper](https://github.com/freddydeschepper)**
+- **Fusis Caesar** ([@FusisCaesar](https://github.com/FusisCaesar))
+- **José Luis Domingo** ([@dardhal](https://github.com/dardhal))
+- **Michael** ([@Mychel60](https://github.com/Mychel60))
+- **[@sorin-oancea](https://github.com/sorin-oancea)**
+- [**You..?**](https://github.com/sponsors/raomin/)
+
+With thanks also to [@DasUrmel](https://github.com/DasUrmel) (Thorsten Seidel), [@lotterbach1](https://github.com/lotterbach1) and [@gerione](https://github.com/gerione).
 
 # License
 ESPAltherma is licensed under ![MIT Licence](https://img.shields.io/github/license/raomin/ESPAltherma.svg?style=for-the-badge)
