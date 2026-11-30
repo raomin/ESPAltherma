@@ -686,6 +686,86 @@ void test_ram_only_restore_releases_without_writing_the_memory()
     TEST_ASSERT_EQUAL(0, unit.badWrites);
 }
 
+// A held target nobody sends again for the set time is released: the unit's curve comes back in the RAM, the
+// memory is not written. A target sent again, the same value too, starts the count again.
+void test_ram_only_hold_ends_when_nobody_refreshes_it()
+{
+    CurveControl c = fresh();
+    c.ramOnly = true;
+    c.holdTimeoutMs = 30 * 60000UL;
+    TEST_ASSERT_TRUE(c.identify(1000));
+    c.request(50);
+    c.tick(2000);
+    TEST_ASSERT_EQUAL(50, c.held);
+    c.tick(2000 + 20 * 60000UL);
+    TEST_ASSERT_EQUAL(50, c.held);
+    TEST_ASSERT_FALSE(c.holdExpired);
+    c.request(50); // the automation sends the same target again
+    c.tick(2000 + 25 * 60000UL);
+    c.tick(2000 + 50 * 60000UL); // 25 min after it: still held
+    TEST_ASSERT_EQUAL(50, c.held);
+    TEST_ASSERT_EQUAL(50 << 8, unit.word(0x187A));
+    c.tick(2000 + 55 * 60000UL + 10); // 30 min after it
+    TEST_ASSERT_TRUE(c.holdExpired);
+    TEST_ASSERT_EQUAL(-1, c.held);
+    TEST_ASSERT_EQUAL(48 << 8, unit.word(0x187A));
+    TEST_ASSERT_EQUAL(52 << 8, unit.word(0x18B8));
+    TEST_ASSERT_EQUAL(-1, c.origA);
+    c.holdExpired = false;
+    c.tick(2000 + 120 * 60000UL); // nothing held: nothing more happens
+    TEST_ASSERT_FALSE(c.holdExpired);
+    c.request(49); // Home Assistant is back
+    c.tick(2000 + 121 * 60000UL);
+    TEST_ASSERT_EQUAL(49, c.held);
+    TEST_ASSERT_EQUAL(49 << 8, unit.word(0x187A));
+    TEST_ASSERT_EQUAL(0, unit.memoryWrites);
+    TEST_ASSERT_EQUAL(0, unit.badWrites);
+}
+
+// Without the setting a hold lasts; and a hold kept across a restart of ESPAltherma counts from that start
+void test_ram_only_hold_timeout_off_and_after_a_restart()
+{
+    CurveControl c = fresh();
+    c.ramOnly = true;
+    TEST_ASSERT_TRUE(c.identify(1000));
+    c.request(50);
+    c.tick(2000);
+    c.tick(2000 + 3 * 24 * 3600000UL);
+    TEST_ASSERT_EQUAL(50, c.held); // three days later
+    TEST_ASSERT_FALSE(c.holdExpired);
+    CurveControl d = fresh(); // ESPAltherma restarted: the caller gives the hold back
+    d.ramOnly = true;
+    d.holdTimeoutMs = 30 * 60000UL;
+    TEST_ASSERT_TRUE(d.identify(1000));
+    d.held = 50;
+    d.tick(2000);
+    d.tick(2000 + 29 * 60000UL);
+    TEST_ASSERT_EQUAL(50, d.held);
+    d.tick(2000 + 30 * 60000UL);
+    TEST_ASSERT_TRUE(d.holdExpired);
+    TEST_ASSERT_EQUAL(-1, d.held);
+    TEST_ASSERT_EQUAL(48 << 8, unit.word(0x187A)); // no curve recorded by this run: the memory's, never written
+    TEST_ASSERT_EQUAL(52 << 8, unit.word(0x18B8));
+    TEST_ASSERT_EQUAL(0, unit.memoryWrites);
+    TEST_ASSERT_EQUAL(0, unit.badWrites);
+}
+
+// With the targets saved in the memory there is no hold: the setting does nothing
+void test_hold_timeout_leaves_a_saved_target_alone()
+{
+    CurveControl c = fresh();
+    c.holdTimeoutMs = 30 * 60000UL;
+    TEST_ASSERT_TRUE(c.identify(1000));
+    c.request(50);
+    c.tick(2000);
+    c.tick(2000 + CONTROL_SAVE_DELAY_MS);
+    c.tick(2000 + 2 * 3600000UL);
+    TEST_ASSERT_FALSE(c.holdExpired);
+    TEST_ASSERT_EQUAL(50 << 8, unit.word(0x187A));
+    TEST_ASSERT_EQUAL(50, c.saved);
+    TEST_ASSERT_EQUAL(0, unit.badWrites);
+}
+
 // Unticking RAM only saves the held target in the unit's memory, like a fresh request, and ends the hold
 void test_ram_only_off_saves_the_held_target()
 {
@@ -2125,6 +2205,9 @@ int main(int, char **)
     RUN_TEST(test_ram_only_hold_ends_with_another_software);
     RUN_TEST(test_ram_only_hold_from_the_saved_configuration);
     RUN_TEST(test_ram_only_hold_is_written_within_the_limits);
+    RUN_TEST(test_ram_only_hold_ends_when_nobody_refreshes_it);
+    RUN_TEST(test_ram_only_hold_timeout_off_and_after_a_restart);
+    RUN_TEST(test_hold_timeout_leaves_a_saved_target_alone);
     RUN_TEST(test_ram_only_opens_the_leaving_water_range_to_the_units_own);
     RUN_TEST(test_cooling_target_writes_its_own_curve_on_20002203);
     RUN_TEST(test_additional_zone_target_writes_its_own_curve_on_20002203);

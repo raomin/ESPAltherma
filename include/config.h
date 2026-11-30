@@ -92,8 +92,10 @@ struct AppConfig
   bool coolTarget;
   bool addTarget;
   bool ctlRamOnly;      // the targets are held in the unit's RAM only, never saved in its memory (control.h)
+  uint16_t ctlHoldMinutes; // a held target nobody sent again for this long is released (0: never)
   // One per target control, in the order of ControlKind (control.h): hot water, leaving water, cooling, additional zone
 #define CONFIG_TARGET_COUNT 4
+#define CONFIG_HOLD_MINUTES_MAX 1440 // a day
   int ctlOrig[CONFIG_TARGET_COUNT][2]; // the curve each control found before its first write (high, low point; -1: none), restorable
   char ctlOrigSw[9];  // the hydro board software those curves belong to
   int ctlHeld[CONFIG_TARGET_COUNT]; // the target each control holds in RAM only (-1: none), written again after a restart
@@ -191,6 +193,7 @@ void configDefaults(AppConfig &c)
   c.ctlOrigSw[0] = 0;
   c.powerLimit = false;
   c.ctlRamOnly = false;
+  c.ctlHoldMinutes = 0;
   c.statsEnabled = true;
   c.statsVoltage = 230;
   c.statsPhases = 1;
@@ -298,6 +301,7 @@ void configToJson(const AppConfig &c, JsonDocument &doc, bool includeSecrets, bo
   control["cool_target"] = c.coolTarget;
   control["add_target"] = c.addTarget;
   control["ram_only"] = c.ctlRamOnly;
+  control["hold_minutes"] = c.ctlHoldMinutes;
   control["power_limit"] = c.powerLimit;
   if (includeRuntime)
   {
@@ -479,6 +483,9 @@ void configFromJson(AppConfig &c, JsonVariantConst src, bool includeRuntime = fa
   readNum(src["control"]["cool_target"], c.coolTarget);
   readNum(src["control"]["add_target"], c.addTarget);
   readNum(src["control"]["ram_only"], c.ctlRamOnly);
+  readNum(src["control"]["hold_minutes"], c.ctlHoldMinutes);
+  if (c.ctlHoldMinutes > CONFIG_HOLD_MINUTES_MAX)
+    c.ctlHoldMinutes = CONFIG_HOLD_MINUTES_MAX;
   readNum(src["control"]["power_limit"], c.powerLimit);
   if (includeRuntime)
   {

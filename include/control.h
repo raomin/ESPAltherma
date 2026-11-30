@@ -542,6 +542,11 @@ struct CurveControl : X10aClient
   bool ramOnly = false;             // never write the unit's memory: the target is held in its RAM (set by the caller)
   int held = -1;                    // the target held in RAM only, written again when the RAM lost it (-1: none)
   bool heldChanged = false;         // held changed: the caller persists it, so an ESP restart keeps the hold
+  unsigned long holdTimeoutMs = 0;  // a hold nobody asked for again for this long ends, the unit's curve comes
+                                    // back (0: never; the caller's setting)
+  unsigned long heldSince = 0;      // the last request, or when a hold kept across a restart was found
+  bool holdTimed = false;           // heldSince counts for the current hold
+  bool holdExpired = false;         // a hold just ended that way, for the caller's log
   volatile int wanted = -1;         // requested value, -1 when none (set from other tasks)
   volatile bool restoreWanted = false; // restore the original curve (set from other tasks)
   int pendingA = -1, pendingB = -1; // the request being handled (clamped), both points
@@ -834,6 +839,24 @@ struct CurveControl : X10aClient
       }
       setHeld(-1);
     }
+    // A hold nobody refreshes ends: what sent the targets (an automation in Home Assistant) has stopped, and the
+    // unit goes back to its own curve rather than keep the last value for as long as that lasts. Any request,
+    // the same value too, starts the count again; a hold kept across a restart of ESPAltherma counts from then.
+    if (ramOnly && held >= 0 && holdTimeoutMs)
+    {
+      if (!holdTimed)
+      {
+        holdTimed = true;
+        heldSince = now;
+      }
+      else if (now - heldSince >= holdTimeoutMs && wanted < 0 && !restoreWanted && !restoring)
+      {
+        restoreWanted = true;
+        holdExpired = true;
+      }
+    }
+    else
+      holdTimed = false;
     // A restore takes over any request; a request cancels a restore
     if (restoreWanted)
     {
@@ -873,6 +896,8 @@ struct CurveControl : X10aClient
       wanted = -1;
     if (w >= 0)
     {
+      heldSince = now; // asked for (again): the hold it starts or keeps counts from here
+      holdTimed = true;
       w = clamp(w);
       if (w != pendingA || w != pendingB || restoring)
       {

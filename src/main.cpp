@@ -1118,8 +1118,15 @@ static void controlTick(CurveControl &c, bool enabled, const char *what)
   if (c.exchange == nullptr)
     c.exchange = x10aExchange;
   c.setRamOnly(config.ctlRamOnly, millis()); // the MQTT attributes say it, and the range follows
+  c.holdTimeoutMs = (unsigned long)config.ctlHoldMinutes * 60000UL;
   ControlStatus before = c.status;
   c.tick(millis());
+  if (c.holdExpired)
+  {
+    c.holdExpired = false;
+    mqttSerial.printf("%s target: no new value for %u min, the hold ends\n", what, (unsigned)config.ctlHoldMinutes);
+    eventAddf("%s target: no new value for %u min, the hold ends", what, (unsigned)config.ctlHoldMinutes);
+  }
   if (c.status != before)
     mqttSerial.printf("%s target control: %s (software %s)\n", what, controlStatusName(c.status), c.softwareId);
   int k = c.kind;
