@@ -294,9 +294,12 @@ A HUGE thanks and lots of 💘 to the top sponsors of ESPAltherma:
 - **José Luis Domingo** ([@dardhal](https://github.com/dardhal))
 - **Michael** ([@Mychel60](https://github.com/Mychel60))
 - **[@sorin-oancea](https://github.com/sorin-oancea)**
-- [**You..?**](https://github.com/sponsors/raomin/)
 
-With thanks also to [@DasUrmel](https://github.com/DasUrmel) (Thorsten Seidel), [@lotterbach1](https://github.com/lotterbach1) and [@gerione](https://github.com/gerione).
+And to the monthly sponsors:
+
+- **[@DasUrmel](https://github.com/DasUrmel)**
+- **[@vtxray](https://github.com/vtxray)**
+- [**You..?**](https://github.com/sponsors/raomin/)
 
 # License
 ESPAltherma is licensed under ![MIT Licence](https://img.shields.io/github/license/raomin/ESPAltherma.svg?style=for-the-badge)
