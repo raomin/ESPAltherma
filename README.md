@@ -427,13 +427,23 @@ If this project is useful to you, and if you want, <b>[you can buy me a beer](ht
 
 You can also [sponsor this project](https://github.com/sponsors/raomin/) (ie regular beers :)) and become an official supporter of ESPAltherma and get your badge on this page!
 
-## ❤ Regular Sponsors ❤
+## ❤ Sponsors ❤
 
-<a href="https://github.com/gerione">@gerione</a><br/>
-<a href="https://github.com/kloni">@retrack (Antoine Coetsier)</a><br/>
-<a href="https://github.com/EvertJob">@EvertJob (toppe)</a><br/>
-<a href="https://github.com/FusisCaesar">@FusisCaesar</a><br/>
-<a href="https://github.com/Mychel60">Michael</a><br/>
+A HUGE thanks and lots of 💘 to the top sponsors of ESPAltherma:
+
+- **Chris Wilson** ([@qris](https://github.com/qris))
+- **Antoine Coetsier** ([@retrack](https://github.com/retrack))
+- **[@vtxray](https://github.com/vtxray)**
+- **Tom Klonikowski** ([@kloni](https://github.com/kloni))
+- **toppe** ([@EvertJob](https://github.com/EvertJob))
+- **[@freddydeschepper](https://github.com/freddydeschepper)**
+- **Fusis Caesar** ([@FusisCaesar](https://github.com/FusisCaesar))
+- **José Luis Domingo** ([@dardhal](https://github.com/dardhal))
+- **Michael** ([@Mychel60](https://github.com/Mychel60))
+- **[@sorin-oancea](https://github.com/sorin-oancea)**
+- [**You..?**](https://github.com/sponsors/raomin/)
+
+With thanks also to [@DasUrmel](https://github.com/DasUrmel) (Thorsten Seidel), [@lotterbach1](https://github.com/lotterbach1) and [@gerione](https://github.com/gerione).
 
 # License
 ESPAltherma is licensed under ![MIT Licence](https://img.shields.io/github/license/raomin/ESPAltherma.svg?style=for-the-badge)
