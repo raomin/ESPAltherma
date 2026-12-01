@@ -1227,6 +1227,7 @@ static void limitTick()
 // unit's controller: no meter there, and the DIII reader owns the quiet time.
 static void meterTick()
 {
+  return; // test build for #732: the unit meter and counters are not read (no L, no memory reads)
   MeterReader &m = unitMeter;
   if (config.protocol != 'I' || strstr(config.model, "ERRQ-ERSQ outdoor") != nullptr)
   {
