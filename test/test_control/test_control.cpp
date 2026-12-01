@@ -83,6 +83,8 @@ struct FakeUnit
             reg60[14] = (uint8_t)strtol(lo, nullptr, 16);
         }
         memset(ram, 0, sizeof(ram));
+        if (p.lwt.modeByte == 278) // the main zone's mode in the setpoint mode byte: weather dependent in heating
+            memory[278] |= 0x08;
         if (p.dhw.ramA == 0) // mapped for the meter and the counters only
             return;
         setWord(p.dhw.ramA, 48 << 8);
@@ -763,6 +765,33 @@ void test_hold_timeout_leaves_a_saved_target_alone()
     TEST_ASSERT_FALSE(c.holdExpired);
     TEST_ASSERT_EQUAL(50 << 8, unit.word(0x187A));
     TEST_ASSERT_EQUAL(50, c.saved);
+    TEST_ASSERT_EQUAL(0, unit.badWrites);
+}
+
+// 17014004 keeps the main zone's setpoint mode in bits 3-4 of memory byte 278; the byte the other softwares check
+// does not move there (read on an EHVX08S23D9W: 0x0A weather dependent in heating, 0x02 fixed, byte 374 the same)
+void test_17014004_takes_the_leaving_water_mode_from_the_setpoint_mode_byte()
+{
+    const ControlProfile &p = FakeUnit::profileFor("17014004");
+    TEST_ASSERT_EQUAL_STRING("17014004", p.softwareId);
+    unit.board(p);
+    unit.memory[374] = 0x73; // as on that unit: nothing in bits 2-3
+    unit.memory[278] = 0x0A; // weather dependent in heating, the tank on a fixed setpoint
+    CurveControl c = fresh(CONTROL_LWT);
+    TEST_ASSERT_TRUE(c.identify(1000));
+    TEST_ASSERT_EQUAL(36, c.target);
+    c.request(38);
+    c.tick(2000);
+    TEST_ASSERT_EQUAL(38 << 8, unit.word(0x1762));
+    TEST_ASSERT_EQUAL(38 << 8, unit.word(0x17A0));
+    CurveControl h = fresh(CONTROL_DHW);
+    TEST_ASSERT_FALSE(h.identify(1000)); // the tank's mode is bit 0 of the same byte
+    unit.memory[278] = 0x02; // the main zone on a fixed setpoint
+    CurveControl d = fresh(CONTROL_LWT);
+    TEST_ASSERT_FALSE(d.identify(1000));
+    unit.memory[278] = 0x03;
+    CurveControl h2 = fresh(CONTROL_DHW);
+    TEST_ASSERT_TRUE(h2.identify(1000));
     TEST_ASSERT_EQUAL(0, unit.badWrites);
 }
 
@@ -1875,7 +1904,7 @@ void test_every_mapped_software_reads_its_meter_and_counters()
         }
         TEST_ASSERT_EQUAL(0, unit.ramWrites + unit.memoryWrites);
     }
-    TEST_ASSERT_EQUAL(15, mapped); // the Hybrid (9051) and 20007902 included
+    TEST_ASSERT_EQUAL(16, mapped); // the Hybrid (9051), 20007902 and 17014004 included
 }
 
 // 20002203: the heat produced, the compressor and pump hours and the compressor starts of the interface, 32-bit
@@ -2205,6 +2234,7 @@ int main(int, char **)
     RUN_TEST(test_ram_only_hold_ends_with_another_software);
     RUN_TEST(test_ram_only_hold_from_the_saved_configuration);
     RUN_TEST(test_ram_only_hold_is_written_within_the_limits);
+    RUN_TEST(test_17014004_takes_the_leaving_water_mode_from_the_setpoint_mode_byte);
     RUN_TEST(test_ram_only_hold_ends_when_nobody_refreshes_it);
     RUN_TEST(test_ram_only_hold_timeout_off_and_after_a_restart);
     RUN_TEST(test_hold_timeout_leaves_a_saved_target_alone);

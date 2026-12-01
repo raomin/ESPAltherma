@@ -131,13 +131,35 @@ static const ControlProfile CONTROL_PROFILES[] = {
     // uses, same 15 cross-checks as 20017705), none confirmed on a unit yet. Their power limitation words come
     // from the same code shape as the reference's (the kW path, the A path, the chooser and the converter all
     // found); the softwares from 20002203 on keep a second active float for the A kind.
-    // 4-8 kW EHVH/EHVX/EHVZ/EHBH/EHBX DA and DJ series (Altherma 3 R)
+    // 4-8 kW EHVH/EHVX/EHVZ/EHBH/EHBX DA and DJ series (Altherma 3 R). The leaving water's mode is taken where its
+    // earlier software 17014004 (below) was seen to keep it, bits 3-4 of memory byte 278: this software copies the
+    // interface's setpoint mode there in the same way.
     {"17014006",
      {0x1766, 0x17A4, 366, 367, 0x2EB5, 0x2EBA, 278, 0x01, 0x11F2, 0x143E},
-     {0x1768, 0x17A6, 373, 372, 0x2EC4, 0x2EBF, 374, 0x0C, 0x1256, 0},
+     {0x1768, 0x17A6, 373, 372, 0x2EC4, 0x2EBF, 278, 0x18, 0x1256, 0},
      {0x2DE4, 0x2DE5, 0x176C, 0x2DC4, 0x18E0, 0},
      0x08A6,
      {0x197C, 0x1960, 0x190E, 0x195C, 0x1A30, 0x198C, 0x1922, 0x1970, 0x08A2}},
+    // The same 4-8 kW boards on their earlier software: no image of it, the addresses come from a memory dump of an
+    // EHVX08S23D9W and what its interface showed then (misko903, #725), matched against 17014006's layout: the
+    // converted settings, the targets, the meter and the counters all sit 6 lower (the curve 27 at 10 °C and 35 at
+    // -13 °C, the hot water curve 55/60, the four 20.0 kW limits, the 31.7 °C leaving water target, the tank's 48
+    // and its reheat setpoint 38 as the effective target), the range records 0x28 lower (35..60 and 45..60 for the
+    // tank, twice 25..45 for the leaving water). The meter (24863 kWh) equals the sum of the heat of the three
+    // modes, each read on the interface a few days later: 12484, 8710 and 3743 kWh for 12422, 8699 and 3743. The
+    // six setting bytes of the memory image read as the interface's values at the usual indexes.
+    // The setpoint mode of the main zone is NOT where the other softwares keep it: switching it on the interface
+    // between weather dependent (in heating, fixed in cooling) and fixed moved bits 3-4 of memory byte 278 only
+    // (0x0A, 0x02), the byte of the others read the same in both. Bit 0 of that byte is the tank's mode, as
+    // everywhere. The power limitation is not mapped: the unit's two settings read back in its memory, where its
+    // four current limits sit in the RAM is not sure. Nothing written on a unit yet; the hours and the starts
+    // (3666, 1179 and 1255 h, 28420 starts in the dump) are not on that unit's interface to compare.
+    {"17014004",
+     {0x1760, 0x179E, 366, 367, 0x2E8D, 0x2E92, 278, 0x01, 0x11EC, 0x1438},
+     {0x1762, 0x17A0, 373, 372, 0x2E9C, 0x2E97, 278, 0x18, 0x1250, 0},
+     {},
+     0x08A0,
+     {0x1976, 0x195A, 0x1908, 0x1956, 0x1A2A, 0x1986, 0x191C, 0x196A, 0x089C}},
     // 4-8 kW EHSH/EHSX P30/P50 D series (Altherma 3 R ECH2O)
     {"17019A04",
      {0x162A, 0x1668, 366, 367, 0x2EBE, 0x2EC3, 278, 0x01, 0x10B6, 0x1302},
