@@ -436,11 +436,11 @@ A HUGE thanks and lots of 💘 to the top sponsors of ESPAltherma:
 - **[@vtxray](https://github.com/vtxray)**
 - **Tom Klonikowski** ([@kloni](https://github.com/kloni))
 - **toppe** ([@EvertJob](https://github.com/EvertJob))
+- **[@sorin-oancea](https://github.com/sorin-oancea)**
 - **[@freddydeschepper](https://github.com/freddydeschepper)**
 - **Fusis Caesar** ([@FusisCaesar](https://github.com/FusisCaesar))
 - **José Luis Domingo** ([@dardhal](https://github.com/dardhal))
 - **Michael** ([@Mychel60](https://github.com/Mychel60))
-- **[@sorin-oancea](https://github.com/sorin-oancea)**
 
 And to the monthly sponsors:
 
