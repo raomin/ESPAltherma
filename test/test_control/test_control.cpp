@@ -121,6 +121,8 @@ struct FakeUnit
             const ControlProfile &p = CONTROL_PROFILES[i];
             if (addr == p.dhw.ramA || addr == p.dhw.ramB || addr == p.lwt.ramA || addr == p.lwt.ramB)
                 return true;
+            if (p.dhw.ramReheat && addr == p.dhw.ramReheat)
+                return true;
             if (p.cool.ramA && (addr == p.cool.ramA || addr == p.cool.ramB || addr == p.add.ramA || addr == p.add.ramB))
                 return true;
             if (p.limit.ramEnable && (addr == p.limit.ramEnable || addr == p.limit.ramKw || addr == p.limit.ramAmp))
@@ -1372,6 +1374,144 @@ void test_dhw_hold_within_the_memory_range_is_saved_when_ram_only_is_disabled()
     TEST_ASSERT_EQUAL(0, unit.badWrites);
 }
 
+// 20017702: a reheat run aims for [6-0C] (0x37F2), so a hot water target held in RAM goes there too. Here the
+// unit's [6-0C] is 47, not the curve's 48: the restore puts 47 back. A word the RAM lost, alone or with the curve
+// after a restart of the heat pump, is written again; the memory is never written.
+void test_dhw_reheat_setpoint_follows_a_target_held_in_ram_on_20017702()
+{
+    const ControlProfile &p = FakeUnit::profileFor("20017702");
+    TEST_ASSERT_EQUAL_HEX16(0x37F2, p.dhw.ramReheat);
+    unit.board(p);
+    unit.setWord(0x37F2, 47 << 8);
+    CurveControl c = fresh();
+    c.ramOnly = true;
+    TEST_ASSERT_TRUE(c.identify(1000));
+    TEST_ASSERT_EQUAL(47, c.reheat);
+    c.request(53);
+    c.tick(2000);
+    TEST_ASSERT_EQUAL(53 << 8, unit.word(p.dhw.ramA));
+    TEST_ASSERT_EQUAL(53 << 8, unit.word(p.dhw.ramB));
+    TEST_ASSERT_EQUAL(53 << 8, unit.word(0x37F2));
+    TEST_ASSERT_EQUAL(53, c.held);
+    TEST_ASSERT_EQUAL(48, c.origA);
+    TEST_ASSERT_EQUAL(47, c.origReheat);
+    unsigned long t = 2000 + CONTROL_READ_INTERVAL_MS;
+    c.tick(t);
+    TEST_ASSERT_EQUAL(53, c.reheat);
+    unit.setWord(0x37F2, 47 << 8); // the reheat setpoint lost alone (a save on the interface's tank screen)
+    t += CONTROL_READ_INTERVAL_MS;
+    c.tick(t);     // read back: lost
+    c.tick(t + 1); // written again
+    TEST_ASSERT_EQUAL(53 << 8, unit.word(0x37F2));
+    TEST_ASSERT_EQUAL(53 << 8, unit.word(p.dhw.ramA));
+    unit.setWord(p.dhw.ramA, 48 << 8); // the heat pump restarted: everything from its memory
+    unit.setWord(p.dhw.ramB, 52 << 8);
+    unit.setWord(0x37F2, 47 << 8);
+    t += CONTROL_READ_INTERVAL_MS;
+    c.tick(t);
+    c.tick(t + 1);
+    TEST_ASSERT_EQUAL(53 << 8, unit.word(p.dhw.ramA));
+    TEST_ASSERT_EQUAL(53 << 8, unit.word(p.dhw.ramB));
+    TEST_ASSERT_EQUAL(53 << 8, unit.word(0x37F2));
+    TEST_ASSERT_EQUAL(48, c.origA);
+    TEST_ASSERT_EQUAL(47, c.origReheat);
+    c.requestRestore();
+    c.tick(t + 2);
+    TEST_ASSERT_EQUAL(48 << 8, unit.word(p.dhw.ramA));
+    TEST_ASSERT_EQUAL(52 << 8, unit.word(p.dhw.ramB));
+    TEST_ASSERT_EQUAL(47 << 8, unit.word(0x37F2));
+    TEST_ASSERT_EQUAL(-1, c.held);
+    TEST_ASSERT_EQUAL(-1, c.origA);
+    TEST_ASSERT_EQUAL(-1, c.origReheat);
+    int writes = unit.ramWrites;
+    c.tick(t + 2 + CONTROL_READ_INTERVAL_MS); // nothing held: nothing chased
+    c.tick(t + 3 + CONTROL_READ_INTERVAL_MS);
+    TEST_ASSERT_EQUAL(writes, unit.ramWrites);
+    TEST_ASSERT_EQUAL(0, unit.memoryWrites);
+    TEST_ASSERT_EQUAL(0, unit.badWrites);
+}
+
+// With the target saved in the memory the reheat setpoint is left alone: a restart of the heat pump would reload
+// [6-0C] from its memory, and nothing would write it again
+void test_dhw_reheat_setpoint_is_left_alone_with_the_target_saved_in_the_memory()
+{
+    const ControlProfile &p = FakeUnit::profileFor("20017702");
+    unit.board(p);
+    unit.setWord(0x37F2, 47 << 8);
+    CurveControl c = fresh();
+    TEST_ASSERT_TRUE(c.identify(1000));
+    c.request(53);
+    c.tick(2000);
+    c.tick(2000 + CONTROL_SAVE_DELAY_MS);
+    TEST_ASSERT_EQUAL(53 << 8, unit.word(p.dhw.ramA));
+    TEST_ASSERT_EQUAL(53, c.saved);
+    TEST_ASSERT_EQUAL(2, unit.memoryWrites);
+    TEST_ASSERT_EQUAL(47 << 8, unit.word(0x37F2));
+    TEST_ASSERT_EQUAL(-1, c.origReheat);
+    c.requestRestore();
+    c.tick(3000 + CONTROL_SAVE_DELAY_MS + CONTROL_SAVE_INTERVAL_MS);
+    TEST_ASSERT_EQUAL(48 << 8, unit.word(p.dhw.ramA));
+    TEST_ASSERT_EQUAL(47 << 8, unit.word(0x37F2));
+    TEST_ASSERT_EQUAL(0, unit.badWrites);
+}
+
+// Unticking RAM only saves the held target in the memory as before, and puts the unit's reheat setpoint back
+void test_dhw_reheat_setpoint_goes_back_when_ram_only_is_disabled()
+{
+    const ControlProfile &p = FakeUnit::profileFor("20017702");
+    unit.board(p);
+    unit.setWord(0x37F2, 47 << 8);
+    CurveControl c = fresh();
+    c.ramOnly = true;
+    TEST_ASSERT_TRUE(c.identify(1000));
+    c.request(53);
+    c.tick(2000);
+    TEST_ASSERT_EQUAL(53 << 8, unit.word(0x37F2));
+    c.setRamOnly(false, 3000);
+    c.tick(3100);
+    TEST_ASSERT_EQUAL(47 << 8, unit.word(0x37F2));
+    TEST_ASSERT_EQUAL(-1, c.origReheat);
+    c.tick(3100 + CONTROL_SAVE_DELAY_MS);
+    TEST_ASSERT_EQUAL(-1, c.held);
+    TEST_ASSERT_EQUAL(53, c.saved);
+    TEST_ASSERT_EQUAL(2, unit.memoryWrites);
+    TEST_ASSERT_EQUAL(47 << 8, unit.word(0x37F2));
+    TEST_ASSERT_EQUAL(0, unit.badWrites);
+}
+
+// ESPAltherma restarted during a hold: the reheat setpoint found then is the held one, not the unit's, and is not
+// recorded; the one a restart of the heat pump reloads is
+void test_dhw_reheat_setpoint_reloaded_by_the_unit_is_recorded_after_an_esp_restart()
+{
+    const ControlProfile &p = FakeUnit::profileFor("20017702");
+    unit.board(p);
+    unit.setWord(p.dhw.ramA, 53 << 8);
+    unit.setWord(p.dhw.ramB, 53 << 8);
+    unit.setWord(0x37F2, 53 << 8);
+    CurveControl c = fresh();
+    c.ramOnly = true;
+    TEST_ASSERT_TRUE(c.identify(1000));
+    c.held = 53; // as the caller sets it back after a restart
+    c.setOriginal(48, 52);
+    c.tick(1000 + CONTROL_READ_INTERVAL_MS);
+    c.tick(1001 + CONTROL_READ_INTERVAL_MS);
+    TEST_ASSERT_EQUAL(-1, c.origReheat);
+    unit.setWord(p.dhw.ramA, 48 << 8); // the heat pump restarted
+    unit.setWord(p.dhw.ramB, 52 << 8);
+    unit.setWord(0x37F2, 47 << 8);
+    unsigned long t = 1000 + 2 * CONTROL_READ_INTERVAL_MS;
+    c.tick(t);
+    c.tick(t + 1);
+    TEST_ASSERT_EQUAL(53 << 8, unit.word(0x37F2));
+    TEST_ASSERT_EQUAL(47, c.origReheat);
+    c.requestRestore();
+    c.tick(t + 2);
+    TEST_ASSERT_EQUAL(47 << 8, unit.word(0x37F2));
+    TEST_ASSERT_EQUAL(48 << 8, unit.word(p.dhw.ramA));
+    TEST_ASSERT_EQUAL(0, unit.memoryWrites);
+    TEST_ASSERT_EQUAL(0, unit.badWrites);
+}
+
 void test_dhw_low_hold_returns_after_ram_is_reloaded_and_esp_restarts()
 {
     const ControlProfile &p = FakeUnit::profileFor("20002203");
@@ -2254,6 +2394,10 @@ int main(int, char **)
     RUN_TEST(test_dhw_low_target_reaches_41_on_20017704);
     RUN_TEST(test_dhw_low_hold_gives_the_units_curve_back_when_ram_only_is_disabled);
     RUN_TEST(test_dhw_hold_within_the_memory_range_is_saved_when_ram_only_is_disabled);
+    RUN_TEST(test_dhw_reheat_setpoint_follows_a_target_held_in_ram_on_20017702);
+    RUN_TEST(test_dhw_reheat_setpoint_is_left_alone_with_the_target_saved_in_the_memory);
+    RUN_TEST(test_dhw_reheat_setpoint_goes_back_when_ram_only_is_disabled);
+    RUN_TEST(test_dhw_reheat_setpoint_reloaded_by_the_unit_is_recorded_after_an_esp_restart);
     RUN_TEST(test_dhw_low_hold_returns_after_ram_is_reloaded_and_esp_restarts);
     RUN_TEST(test_power_limit_applies_and_releases);
     RUN_TEST(test_power_limit_switched_on_without_a_value_takes_the_units_own_limit);
