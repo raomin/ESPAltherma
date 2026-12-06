@@ -98,6 +98,7 @@ struct AppConfig
 #define CONFIG_HOLD_MINUTES_MAX 1440 // a day
   int ctlOrig[CONFIG_TARGET_COUNT][2]; // the curve each control found before its first write (high, low point; -1: none), restorable
   char ctlOrigSw[9];  // the hydro board software those curves belong to
+  int ctlOrigReheat;  // the hot water reheat setpoint [6-0C] found before its first write (-1: none), restorable
   int ctlHeld[CONFIG_TARGET_COUNT]; // the target each control holds in RAM only (-1: none), written again after a restart
   bool powerLimit;    // the power limit can be set from Home Assistant and the web interface (control.h)
   bool statsEnabled;  // energy and cycle statistics (stats.h): heat output, estimated input and COP, the day's counters
@@ -147,6 +148,7 @@ void configKeepRuntime(AppConfig &next, const AppConfig &live)
 {
   memcpy(next.ctlOrig, live.ctlOrig, sizeof(next.ctlOrig));
   memcpy(next.ctlOrigSw, live.ctlOrigSw, sizeof(next.ctlOrigSw));
+  next.ctlOrigReheat = live.ctlOrigReheat;
   memcpy(next.ctlHeld, live.ctlHeld, sizeof(next.ctlHeld));
   next.ctlLimitOn = live.ctlLimitOn;
   next.ctlLimitValue = live.ctlLimitValue;
@@ -191,6 +193,7 @@ void configDefaults(AppConfig &c)
   for (int k = 0; k < CONFIG_TARGET_COUNT; k++)
     c.ctlOrig[k][0] = c.ctlOrig[k][1] = c.ctlHeld[k] = -1;
   c.ctlOrigSw[0] = 0;
+  c.ctlOrigReheat = -1;
   c.powerLimit = false;
   c.ctlRamOnly = false;
   c.ctlHoldMinutes = 0;
@@ -314,6 +317,8 @@ void configToJson(const AppConfig &c, JsonDocument &doc, bool includeSecrets, bo
     control["orig_add_hi"] = c.ctlOrig[3][0];
     control["orig_add_lo"] = c.ctlOrig[3][1];
     control["orig_sw"] = c.ctlOrigSw;
+    if (c.ctlOrigReheat >= 0) // only on the softwares that map it, and only while a target is held
+      control["orig_dhw_reheat"] = c.ctlOrigReheat;
     control["held_dhw"] = c.ctlHeld[0];
     control["held_lwt"] = c.ctlHeld[1];
     control["held_cool"] = c.ctlHeld[2];
@@ -498,6 +503,7 @@ void configFromJson(AppConfig &c, JsonVariantConst src, bool includeRuntime = fa
     readNum(src["control"]["orig_add_hi"], c.ctlOrig[3][0]);
     readNum(src["control"]["orig_add_lo"], c.ctlOrig[3][1]);
     readStr(src["control"]["orig_sw"], c.ctlOrigSw, sizeof(c.ctlOrigSw));
+    readNum(src["control"]["orig_dhw_reheat"], c.ctlOrigReheat);
     readNum(src["control"]["held_dhw"], c.ctlHeld[0]);
     readNum(src["control"]["held_lwt"], c.ctlHeld[1]);
     readNum(src["control"]["held_cool"], c.ctlHeld[2]);

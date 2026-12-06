@@ -1133,6 +1133,9 @@ static void controlTick(CurveControl &c, bool enabled, const char *what)
   if (before != CONTROL_READY && c.status == CONTROL_READY && c.origA < 0 && config.ctlOrig[k][0] >= 0 &&
       strcmp(config.ctlOrigSw, c.softwareId) == 0)
     c.setOriginal(config.ctlOrig[k][0], config.ctlOrig[k][1]); // the unit's curve, saved before the first write
+  if (k == CONTROL_DHW && before != CONTROL_READY && c.status == CONTROL_READY && c.origReheat < 0 &&
+      config.ctlOrigReheat >= 0 && strcmp(config.ctlOrigSw, c.softwareId) == 0)
+    c.setOriginalReheat(config.ctlOrigReheat); // the unit's reheat setpoint, saved the same way (#728)
   bool heldKnown = config.ctlHeld[k] >= 0 && strcmp(config.ctlOrigSw, c.softwareId) == 0;
   if (before != CONTROL_READY && c.status == CONTROL_READY && c.held < 0 && config.ctlRamOnly && heldKnown)
     c.held = config.ctlHeld[k]; // held before ESPAltherma restarted: written again if the unit lost it
@@ -1161,6 +1164,17 @@ static void controlTick(CurveControl &c, bool enabled, const char *what)
     config.ctlOrig[k][0] = c.origA;
     config.ctlOrig[k][1] = c.origB;
     if (c.origA >= 0)
+      strlcpy(config.ctlOrigSw, c.softwareId, sizeof(config.ctlOrigSw));
+    configSave();
+    configUnlock();
+  }
+  // The reheat setpoint found before the first write, kept with the curve's: once the control is ready, so that
+  // the value read from the configuration at start is given back before anything is compared.
+  if (k == CONTROL_DHW && c.status == CONTROL_READY && c.origReheat != config.ctlOrigReheat)
+  {
+    configLock();
+    config.ctlOrigReheat = c.origReheat;
+    if (c.origReheat >= 0)
       strlcpy(config.ctlOrigSw, c.softwareId, sizeof(config.ctlOrigSw));
     configSave();
     configUnlock();

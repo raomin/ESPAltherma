@@ -582,7 +582,7 @@ struct CurveControl : X10aClient
   int ceiling = -1;                 // the unit's own maximum (-1: none or unknown)
   int reheat = -1;                  // the reheat setpoint [6-0C] in RAM (-1: unknown or not mapped)
   int origReheat = -1;              // the reheat setpoint found before the first write from here (-1: none), restorable;
-                                    // not kept across a restart of ESPAltherma
+                                    // kept by the caller across a restart of ESPAltherma, as the curve is
   int saved = -1;                   // value in the unit's memory, when both points of the curve hold the same one
   int savedA = -1, savedB = -1;     // each point as the unit's memory holds it
   int origA = -1, origB = -1;       // the curve found before the first write from here (-1: none), restorable
@@ -871,6 +871,14 @@ struct CurveControl : X10aClient
   {
     origA = a;
     origB = b;
+  }
+
+  // The reheat setpoint known from before the first write, kept by the caller the same way (-1: none). Without it
+  // a restore after a restart of ESPAltherma during a hold left the held target in [6-0C] until the heat pump
+  // restarted (#728).
+  void setOriginalReheat(int r)
+  {
+    origReheat = r;
   }
 
   // The option was switched off. True while a curve from here is still in a unit that can take its own back: the

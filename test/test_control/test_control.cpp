@@ -1540,6 +1540,35 @@ void test_dhw_reheat_setpoint_reloaded_by_the_unit_is_recorded_after_an_esp_rest
     TEST_ASSERT_EQUAL(0, unit.badWrites);
 }
 
+// ESPAltherma restarted during a hold and the heat pump did not: the unit still has the held target in [6-0C], and
+// the value found before the first write comes back from the caller's configuration. A restore writes that one.
+void test_dhw_reheat_setpoint_kept_by_the_caller_is_restored_after_an_esp_restart()
+{
+    const ControlProfile &p = FakeUnit::profileFor("20017702");
+    unit.board(p);
+    unit.setWord(p.dhw.ramA, 53 << 8);
+    unit.setWord(p.dhw.ramB, 53 << 8);
+    unit.setWord(0x37F2, 53 << 8);
+    CurveControl c = fresh();
+    c.ramOnly = true;
+    TEST_ASSERT_TRUE(c.identify(1000));
+    c.held = 53; // as the caller sets them back after a restart
+    c.setOriginal(48, 52);
+    c.setOriginalReheat(47);
+    c.tick(1000 + CONTROL_READ_INTERVAL_MS);
+    c.tick(1001 + CONTROL_READ_INTERVAL_MS);
+    TEST_ASSERT_EQUAL(47, c.origReheat); // the held 53 the unit shows is not taken for its own value
+    TEST_ASSERT_EQUAL(53 << 8, unit.word(0x37F2));
+    c.requestRestore();
+    c.tick(1002 + CONTROL_READ_INTERVAL_MS);
+    TEST_ASSERT_EQUAL(47 << 8, unit.word(0x37F2));
+    TEST_ASSERT_EQUAL(48 << 8, unit.word(p.dhw.ramA));
+    TEST_ASSERT_EQUAL(52 << 8, unit.word(p.dhw.ramB));
+    TEST_ASSERT_EQUAL(-1, c.origReheat);
+    TEST_ASSERT_EQUAL(0, unit.memoryWrites);
+    TEST_ASSERT_EQUAL(0, unit.badWrites);
+}
+
 void test_dhw_low_hold_returns_after_ram_is_reloaded_and_esp_restarts()
 {
     const ControlProfile &p = FakeUnit::profileFor("20002203");
@@ -2427,6 +2456,7 @@ int main(int, char **)
     RUN_TEST(test_dhw_reheat_setpoint_is_left_alone_with_the_target_saved_in_the_memory);
     RUN_TEST(test_dhw_reheat_setpoint_goes_back_when_ram_only_is_disabled);
     RUN_TEST(test_dhw_reheat_setpoint_reloaded_by_the_unit_is_recorded_after_an_esp_restart);
+    RUN_TEST(test_dhw_reheat_setpoint_kept_by_the_caller_is_restored_after_an_esp_restart);
     RUN_TEST(test_dhw_low_hold_returns_after_ram_is_reloaded_and_esp_restarts);
     RUN_TEST(test_power_limit_applies_and_releases);
     RUN_TEST(test_power_limit_switched_on_without_a_value_takes_the_units_own_limit);
