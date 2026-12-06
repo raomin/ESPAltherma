@@ -16,6 +16,7 @@ This means that the communication is wrong. Usual suspects:
 2. If not GND, then it's always the Dupont cable. A faulty dupont cable is a VERY COMMON cause of issue. You can have a perfectly looking cable, they are not the best to do connection on the X10A connector (although much more common than an EH JST 5pin). So, change your cable. You can also use a common 2.54 female long header, plug it to the X10A connector and then your dupont cable to the long pins of the header.
 ![pic of header](images/header.png)
 3. RX and TX swapped, or other pins than the ones set in Settings → Heat pump connection.
+4. Long wires. Several jumper wires in a row next to the unit's inverter pick up noise: keep them short (20 cm is fine, 60 cm was too much on one installation), or twist the four together. The event history tells when it happens: *X10A: a stray byte dropped before a reply (noise on the line)* means the replies are still read, but the line is not clean.
 
 Once fixed, click **Detect again** in Setup → Heat pump.
 
