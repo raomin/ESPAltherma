@@ -56,6 +56,7 @@ struct CurveSpec
   uint16_t ramEffective;   // what the thermostat really aims for (0: not known)
   uint16_t ramCeiling;     // the unit's own maximum, which caps the target (0: none)
   uint8_t ramMinimum;      // verified lower DHW target in RAM-only mode (0: keep the setting limits)
+  uint16_t ramReheat;      // the reheat setpoint [6-0C], which a reheat run aims for: follows a target held in RAM only (0: none)
 };
 
 // The power limitation (the installer's demand control), as the hydro board holds it in RAM: the enable byte
@@ -281,10 +282,15 @@ static const ControlProfile CONTROL_PROFILES[] = {
     // read as the interface's values, at the same indexes. Confirmed on that unit (25 November 2026): with
     // [1-03], [1-02] and [9-01] changed since the dumps, the curve read 21/31 and the range 20..40 as set; a
     // leaving water target of 28 held in the RAM moved the unit's setpoint from 28 to 29 (its +1 shift) within
-    // 15 s, and the restore brought 21/31 back. The hot water target was not tried (fixed setpoints there); the
-    // meter and the counters are not placed.
+    // 15 s, and the restore brought 21/31 back. The meter and the counters are not placed. The hot water target
+    // (28 November 2026, the tank on weather dependent): the curve went to 53 and `DHW setpoint` followed, but the
+    // effective target stayed 45 and no reheat run started, also with [6-08] = 5 and [8-02] = 0. A dump taken with
+    // 53 held showed the reheat setpoint [6-0C] at 0x37F2, right after [6-08] at 0x37F0, still at 45: a reheat run
+    // aims for [6-0C], capped by the ceiling, and the curve only replaces the comfort setpoint of the schedule.
+    // With 53 written to 0x37F2 as well the effective target went to 53 within 20 s, a run started, and the unit
+    // stopped it at 53.0 °C after 33 min; the restore brought 45 back in both.
     {"20017702",
-     {0x378A, 0x37C8, 366, 367, 0x533B, 0x5340, 278, 0x01, 0x3148, 0x34A4},
+     {0x378A, 0x37C8, 366, 367, 0x533B, 0x5340, 278, 0x01, 0x3148, 0x34A4, 0, 0x37F2},
      {0x378C, 0x37CA, 373, 372, 0x534A, 0x5345, 374, 0x0C, 0x319C, 0},
      {0x51D9, 0x51DA, 0x3790, 0x51B9, 0x456E, 0x4572}},
     // 12 kW ELVH/ELVX/ELVZ/ELBH/ELBX EJ/EF and ELSH/ELSX 12 P30/P50 (the 2026 series). One of the three memory-read
@@ -574,6 +580,9 @@ struct CurveControl : X10aClient
   int targetLo = -1;                // curve setpoint at the low outdoor temperature (equal to target once set from here)
   int effective = -1;               // what the thermostat really aims for (-1: unknown)
   int ceiling = -1;                 // the unit's own maximum (-1: none or unknown)
+  int reheat = -1;                  // the reheat setpoint [6-0C] in RAM (-1: unknown or not mapped)
+  int origReheat = -1;              // the reheat setpoint found before the first write from here (-1: none), restorable;
+                                    // not kept across a restart of ESPAltherma
   int saved = -1;                   // value in the unit's memory, when both points of the curve hold the same one
   int savedA = -1, savedB = -1;     // each point as the unit's memory holds it
   int origA = -1, origB = -1;       // the curve found before the first write from here (-1: none), restorable
@@ -613,7 +622,7 @@ struct CurveControl : X10aClient
     spec = nullptr;
     status = CONTROL_OFF;
     softwareId[0] = 0;
-    target = targetLo = saved = savedA = savedB = effective = ceiling = -1;
+    target = targetLo = saved = savedA = savedB = effective = ceiling = reheat = -1;
     wanted = pendingA = pendingB = -1;
     restoring = restoreWanted = false; // origA/origB and the hold stay: they apply again once enabled
     checkedAt = 0; // identified again as soon as enabled
@@ -638,7 +647,10 @@ struct CurveControl : X10aClient
       // Another hydro board software: the held target belongs to the previous one. Not when one of the two is an
       // id of the older boards and the other is not: that was a first identification gone to registry 0x60.
       if (softwareBefore[0] && strlen(softwareBefore) == strlen(softwareId) && strcmp(softwareBefore, softwareId) != 0)
+      {
         setHeld(-1);
+        origReheat = -1;
+      }
       profile = nullptr;
       for (size_t i = 0; i < CONTROL_PROFILE_COUNT; i++)
       {
@@ -684,7 +696,7 @@ struct CurveControl : X10aClient
       readSaved();
     }
     else
-      target = targetLo = saved = effective = ceiling = -1;
+      target = targetLo = saved = effective = ceiling = reheat = -1;
     if (status != before || minTarget != minBefore || maxTarget != maxBefore)
       changed = true;
     return status == CONTROL_READY;
@@ -714,8 +726,12 @@ struct CurveControl : X10aClient
       readWord(spec->ramEffective, e);
     if (spec->ramCeiling)
       readWord(spec->ramCeiling, c);
-    if (a != target || b != targetLo || e != effective || c != ceiling)
+    int r = -1;
+    if (spec->ramReheat)
+      readWord(spec->ramReheat, r);
+    if (a != target || b != targetLo || e != effective || c != ceiling || r != reheat)
       changed = true;
+    reheat = r;
     target = a;
     targetLo = b;
     effective = e;
@@ -754,11 +770,49 @@ struct CurveControl : X10aClient
     origChanged = true;
   }
 
-  // Writes the two points of the curve in the RAM of the unit: applied within its next control cycle.
+  // The reheat setpoint to write with a curve, -1 to leave it alone. On the softwares that map it, a reheat run aims
+  // for [6-0C] and the curve only replaces the comfort setpoint of the schedule, so a held hot water target goes
+  // there too. In RAM only: with a target saved in the memory, a restart of the heat pump would reload [6-0C] from
+  // the memory and nothing would write it again. A restore puts back what was there before the first write.
+  int reheatFor(int a) const
+  {
+    if (spec == nullptr || !spec->ramReheat)
+      return -1;
+    if (restoring)
+      return origReheat;
+    return ramOnly ? a : -1;
+  }
+
+  // The reheat setpoint found before the first write goes back (RAM only switched off with a target held)
+  void releaseReheat()
+  {
+    if (spec == nullptr || !spec->ramReheat || origReheat < 0)
+      return;
+    if (reheat != origReheat && !writeRamWord(spec->ramReheat, (uint16_t)(origReheat << 8)))
+      return; // kept: a restore puts it back
+    reheat = origReheat;
+    origReheat = -1;
+    changed = true;
+  }
+
+  // Writes the two points of the curve in the RAM of the unit: applied within its next control cycle. With them the
+  // reheat setpoint, where it follows the target (reheatFor).
   bool apply(int a, int b, unsigned long now)
   {
     if (spec == nullptr || !writeRamWord(spec->ramA, (uint16_t)(a << 8)) || !writeRamWord(spec->ramB, (uint16_t)(b << 8)))
       return false;
+    int r = reheatFor(a);
+    if (r >= 0)
+    {
+      // The unit's own value: the one found before the first write, or one the unit loaded since (a restart of the
+      // heat pump reloads it from its memory). A RAM not loaded yet reads 0, which is not recorded.
+      bool unitsOwn = held < 0 ? origReheat < 0 : reheat != held;
+      if (!restoring && unitsOwn && reheat >= 5 && reheat <= 90)
+        origReheat = reheat;
+      if (!writeRamWord(spec->ramReheat, (uint16_t)(r << 8)))
+        return false;
+      reheat = r;
+    }
     target = a;
     targetLo = b;
     applied = a;
@@ -876,6 +930,7 @@ struct CurveControl : X10aClient
         }
       }
       setHeld(-1);
+      releaseReheat(); // not saved in the memory: the unit's own reheat setpoint comes back
     }
     // A hold nobody refreshes ends: what sent the targets (an automation in Home Assistant) has stopped, and the
     // unit goes back to its own curve rather than keep the last value for as long as that lasts. Any request,
@@ -946,7 +1001,8 @@ struct CurveControl : X10aClient
     }
     if (pendingA >= 0)
     {
-      if (pendingA != target || pendingB != targetLo)
+      int r = reheatFor(pendingA);
+      if (pendingA != target || pendingB != targetLo || (r >= 0 && r != reheat))
       {
         uint8_t mode = 0;
         bool curveMode = !spec->modeMask || (readMemory(spec->modeByte, mode) && (mode & spec->modeMask));
@@ -988,6 +1044,7 @@ struct CurveControl : X10aClient
         if (restoring)
         {
           origA = origB = -1; // the unit has its curve back
+          origReheat = -1;
           origChanged = true;
           restoring = false;
           changed = true;
@@ -1002,7 +1059,8 @@ struct CurveControl : X10aClient
       identify(now);
     else if (now - readAt >= CONTROL_READ_INTERVAL_MS)
       readTarget(now);
-    bool ramLostTheTarget = held >= 0 && status == CONTROL_READY && target >= 0 && (target != held || targetLo != held);
+    bool reheatLost = held >= 0 && reheatFor(held) >= 0 && reheat >= 0 && reheat != held;
+    bool ramLostTheTarget = held >= 0 && status == CONTROL_READY && target >= 0 && (target != held || targetLo != held || reheatLost);
     if (ramLostTheTarget)
     {
       pendingA = pendingB = clamp(held); // a restart of the heat pump, or a save on its interface: written again next
