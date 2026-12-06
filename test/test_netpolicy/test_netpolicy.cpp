@@ -148,22 +148,42 @@ void test_access_point_stops_after_5_minutes_online_without_clients()
   TEST_ASSERT_EQUAL_UINT32(up + 5 * MIN, at);
 }
 
-void test_broker_unreachable_over_wifi_rescans_then_reboots()
+// The broker stops answering over a link that is up: the board looks for a stronger access point without leaving
+// its own (#720: it left it, and with one weak access point in sight it did not always get back), then restarts.
+void test_broker_unreachable_over_wifi_scans_while_connected_then_reboots()
 {
   Sim s(true, false, true);
   s.in.wifiUp = true;
+  s.in.rssi = -50; // a good signal: the scans below are the broker's, not the weak signal's
   s.in.mqttUp = true;
   s.run(10 * MIN);
   s.in.mqttUp = false; // stuck on an access point that passes nothing
   unsigned long down = s.t, at = 0;
-  s.run(2 * MIN + S, NET_CONNECT_WIFI, &at);
+  uint8_t seen = s.run(2 * MIN + S, NET_ROAM_SCAN, &at);
   TEST_ASSERT_EQUAL_UINT32(down + 2 * MIN, at);
-  TEST_ASSERT_FALSE(s.run(4 * MIN) & NET_CONNECT_WIFI);
-  s.run(2 * MIN, NET_CONNECT_WIFI, &at);
+  TEST_ASSERT_FALSE(seen & NET_CONNECT_WIFI);
+  seen = s.run(4 * MIN);
+  TEST_ASSERT_FALSE(seen & (NET_ROAM_SCAN | NET_CONNECT_WIFI));
+  seen = s.run(2 * MIN, NET_ROAM_SCAN, &at);
   TEST_ASSERT_EQUAL_UINT32(down + 7 * MIN, at);
-  s.run(9 * MIN, NET_REBOOT, &at);
+  TEST_ASSERT_FALSE(seen & NET_CONNECT_WIFI);
+  seen = s.run(9 * MIN, NET_REBOOT, &at);
   TEST_ASSERT_EQUAL_UINT32(down + 15 * MIN, at);
+  TEST_ASSERT_FALSE(seen & NET_CONNECT_WIFI); // the link was never dropped from here
   TEST_ASSERT_EQUAL_STRING("MQTT broker unreachable for 15 minutes", s.policy.reason);
+}
+
+// With the setup access point up a scan would disturb whoever is on it: none is started for the broker either
+void test_broker_unreachable_does_not_scan_under_the_setup_access_point()
+{
+  Sim s(true, false, true);
+  s.in.wifiUp = true;
+  s.in.rssi = -50;
+  s.in.mqttUp = false;
+  s.in.apActive = true;
+  s.in.apClients = 1;
+  uint8_t seen = s.run(10 * MIN);
+  TEST_ASSERT_FALSE(seen & (NET_ROAM_SCAN | NET_CONNECT_WIFI));
 }
 
 void test_broker_back_resets_the_count()
@@ -316,7 +336,8 @@ int main(int, char **)
   RUN_TEST(test_a_flapping_link_does_not_reset_the_outage);
   RUN_TEST(test_two_stable_minutes_end_the_outage);
   RUN_TEST(test_access_point_stops_after_5_minutes_online_without_clients);
-  RUN_TEST(test_broker_unreachable_over_wifi_rescans_then_reboots);
+  RUN_TEST(test_broker_unreachable_over_wifi_scans_while_connected_then_reboots);
+  RUN_TEST(test_broker_unreachable_does_not_scan_under_the_setup_access_point);
   RUN_TEST(test_broker_back_resets_the_count);
   RUN_TEST(test_ethernet_only_board_needs_no_wifi_nor_access_point);
   RUN_TEST(test_ethernet_cable_unplugged);

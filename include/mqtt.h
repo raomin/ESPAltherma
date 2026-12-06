@@ -181,6 +181,9 @@ void setupMqttClient()
   // 60 s instead of the library's 15: a main loop busy for a few seconds (a long publish on a slow link, a web
   // request) no longer costs the connection
   client.setKeepAlive(60);
+  // 5 s instead of the library's 15 for the broker's answer to a connection: the main loop waits in there, and a
+  // broker that takes the connection but never answers held it for 15 s at every attempt (#720)
+  client.setSocketTimeout(5);
 }
 
 // Relay states, for the web interface

@@ -10,8 +10,8 @@
 //  - An outage ends only after 2 minutes online: a link that keeps dropping does not reset the timers.
 //  - Offline for 2 minutes: setup access point. Offline for 5 minutes (30 when never online since boot, eg.
 //    wrong credentials) and nobody on the setup access point: reboot.
-//  - Online but the MQTT broker unreachable: over WiFi, reconnect to the strongest access point after 2 minutes
-//    (the link may be stuck on a distant one), then every 5 minutes; reboot after 15 minutes.
+//  - Online but the MQTT broker unreachable: over WiFi, scan for a stronger access point after 2 minutes (the link
+//    may be stuck on a distant one), then every 5 minutes, without leaving the one in use; reboot after 15 minutes.
 //  - Ethernet, when the board has it, is preferred: WiFi (if configured) is only used while Ethernet is down.
 //  - Several access points with the same SSID: while the signal is weak, scan for one at least 8dB stronger.
 
@@ -184,9 +184,15 @@ struct NetPolicy
       {
         mqttRescanned = true;
         lastMqttRescan = now;
-        noteWifiAttempt(now);
-        act |= NET_CONNECT_WIFI;
-        reason = "MQTT broker unreachable: reconnecting to the strongest access point";
+        // The link stays: the scan runs while connected, and the board moves only to an access point that is
+        // stronger by NET_ROAM_GAIN. It used to leave its access point and join again, which gained nothing with a
+        // single access point in sight and could lose a weak link for good (#720).
+        if (!in.apActive)
+        {
+          lastRoamScan = now;
+          act |= NET_ROAM_SCAN;
+          reason = "MQTT broker unreachable: looking for a stronger access point";
+        }
       }
     }
 
