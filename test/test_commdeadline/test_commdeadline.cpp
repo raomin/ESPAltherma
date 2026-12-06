@@ -59,4 +59,45 @@ void test_echo_and_error_handling_are_preserved()
     uint8_t buffer[REPLY_BUFFER_SIZE]={};MySerial.echo=true;TEST_ASSERT_TRUE(queryRegistry(0x20,buffer));
     MySerial.echo=false;MySerial.response={0x15,0xEA};TEST_ASSERT_FALSE(queryRegistry(0x20,buffer));
 }
-int main(int,char**){UNITY_BEGIN();RUN_TEST(test_real_query_accepts_frame_across_millis_wrap);RUN_TEST(test_frame_completed_exactly_at_deadline_is_valid);RUN_TEST(test_late_partial_empty_and_bad_crc_replies_fail);RUN_TEST(test_echo_and_error_handling_are_preserved);return UNITY_END();}
+// #732: a glitch on the line puts a 0xFF in front of the reply. The reply behind it is read, the byte is counted.
+void test_stray_ff_before_the_reply_is_dropped()
+{
+    uint8_t buffer[REPLY_BUFFER_SIZE]={};
+    uint32_t before=x10aStrayBytes;
+    MySerial.response={0xFF,0x40,0x20,0x04,0x97,0xFF,0x05};
+    TEST_ASSERT_TRUE(queryRegistry(0x20,buffer));
+    const uint8_t good[]={0x40,0x20,0x04,0x97,0xFF,0x05};
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(good,buffer,6); // the 0xFF inside the frame stays
+    TEST_ASSERT_EQUAL_UINT32(before+1,x10aStrayBytes);
+    MySerial.response={0xFF,0xFF,0xFF,0x40,0x20,0x04,0x97,0xFF,0x05};
+    TEST_ASSERT_TRUE(queryRegistry(0x20,buffer));
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(good,buffer,6);
+    TEST_ASSERT_EQUAL_UINT32(before+4,x10aStrayBytes);
+    MySerial.response={0x40,0x20,0x04,0x97,0xFF,0x05,0xFF,0xFF}; // behind the frame: never read
+    TEST_ASSERT_TRUE(queryRegistry(0x20,buffer));
+    TEST_ASSERT_EQUAL_UINT32(before+4,x10aStrayBytes);
+}
+void test_stray_ff_does_not_hide_a_bad_frame_nor_the_echo()
+{
+    uint8_t buffer[REPLY_BUFFER_SIZE]={};
+    MySerial.response={0xFF,0x40,0x20,0x04,0x97,0xFF,0x04}; // wrong CRC behind the stray byte
+    TEST_ASSERT_FALSE(queryRegistry(0x20,buffer));
+    MySerial.response={0xFF,0xFF}; // nothing but noise: a timeout
+    TEST_ASSERT_FALSE(queryRegistry(0x20,buffer));
+    MySerial.response={0xFF,0x15,0xEA}; // the unit's error reply
+    TEST_ASSERT_FALSE(queryRegistry(0x20,buffer));
+    MySerial.echo=true;MySerial.response={0xFF,0x40,0x20,0x04,0x97,0xFF,0x05}; // our query handed back, then noise, then the reply
+    TEST_ASSERT_TRUE(queryRegistry(0x20,buffer));
+    TEST_ASSERT_EQUAL_UINT8(0x40,buffer[0]);
+}
+// Protocol S replies are left as they are: their first byte is not fixed
+void test_protocol_s_reply_is_not_filtered()
+{
+    uint8_t buffer[REPLY_BUFFER_SIZE]={};
+    uint32_t before=x10aStrayBytes;
+    MySerial.response={0xFF,0x40,0x20,0x04,0x97,0xFF,0x05};
+    queryRegistry(0x20,buffer,'S');
+    TEST_ASSERT_EQUAL_UINT32(before,x10aStrayBytes);
+    TEST_ASSERT_EQUAL_UINT8(0xFF,buffer[0]);
+}
+int main(int,char**){UNITY_BEGIN();RUN_TEST(test_stray_ff_before_the_reply_is_dropped);RUN_TEST(test_stray_ff_does_not_hide_a_bad_frame_nor_the_echo);RUN_TEST(test_protocol_s_reply_is_not_filtered);RUN_TEST(test_real_query_accepts_frame_across_millis_wrap);RUN_TEST(test_frame_completed_exactly_at_deadline_is_valid);RUN_TEST(test_late_partial_empty_and_bad_crc_replies_fail);RUN_TEST(test_echo_and_error_handling_are_preserved);return UNITY_END();}

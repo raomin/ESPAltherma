@@ -1460,8 +1460,20 @@ static void memoryDumpTick()
   }
 }
 
+// The first stray byte dropped in front of a reply since the start is worth a line in the event history: the
+// replies are read all the same, but the line picks up noise (long or unshielded wires, a weak supply).
+static void strayByteNote()
+{
+  static bool noted = false;
+  if (noted || x10aStrayBytes == 0)
+    return;
+  noted = true;
+  eventAddf("X10A: a stray byte dropped before a reply (noise on the line)");
+}
+
 void controlLoop()
 {
+  strayByteNote();
   HP_STAGE("hot water target");
   controlTick(dhwControl, config.dhwTarget, "Hot water");
   HP_STAGE("leaving water target");

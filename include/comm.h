@@ -16,6 +16,9 @@ HardwareSerial MySerial(1);
 // carries the hydrobox's address (04 40 50 <address>). The survey learns the address from registry 0x40.
 uint8_t x10aIndoorAddress = 0x01;
 
+// Bytes dropped in front of a reply since the start (see queryRegistryUnlocked): each one is a glitch on the line.
+uint32_t x10aStrayBytes = 0;
+
 // The X10A link is shared by the polling task, the detection survey and the DebugSerial gateway.
 // Recursive: the DebugSerial callback runs client.loop() while holding it, which can re-enter it.
 SemaphoreHandle_t serialMutex = xSemaphoreCreateRecursiveMutex();
@@ -145,6 +148,7 @@ bool queryRegistryUnlocked(char regID, unsigned char *buffer, char protocol)
   int len = 0;
   int replyLen = get_reply_len(regID, protocol);
   bool echoSkipped = false;
+  int stray = 0;
 
   while ((len < replyLen) && (millis() - start < SER_TIMEOUT))
   {
@@ -160,6 +164,18 @@ bool queryRegistryUnlocked(char regID, unsigned char *buffer, char protocol)
       return false;
     }
     buffer[len++] = MySerial.read();
+    if (protocol == 'I' && len == 1 && buffer[0] == 0xFF)
+    {
+      // A glitch on the idle line reads as 0xFF (a start bit and nothing after it). No protocol I reply starts with
+      // it (0x40), nor the error reply (0x15), nor our own query handed back (0x03, 0x04): dropped, so that the reply
+      // right behind it is read as it is. One such byte shifted the whole frame: the registry was taken for the
+      // length, and a complete, valid reply ended as a CRC error, a timeout or "too long" (#732). The CRC still
+      // decides whether the frame is good.
+      len = 0;
+      stray++;
+      x10aStrayBytes++;
+      continue;
+    }
     if (!echoSkipped && len == queryLength && memcmp(buffer, prep, queryLength) == 0)
     {
       // A bidirectional level shifter hands our own query back before the reply (#585): drop it
@@ -199,6 +215,8 @@ bool queryRegistryUnlocked(char regID, unsigned char *buffer, char protocol)
     return false;
   }
   logBuffer(buffer, len);
+  if (stray)
+    mqttSerial.printf("(%d stray 0xff dropped before the reply: noise on the line) ", stray);
   if (getCRC(buffer, len - 1) != buffer[len - 1])
   {
     mqttSerial.printf("ERROR: Wrong CRC on register 0x%02x. Calculated 0x%2x but got 0x%2x\nBuffer: ",regID, getCRC(buffer, len - 1), buffer[len - 1]);
