@@ -797,6 +797,32 @@ void test_17014004_takes_the_leaving_water_mode_from_the_setpoint_mode_byte()
     TEST_ASSERT_EQUAL(0, unit.badWrites);
 }
 
+// 17014002 keeps both setpoint modes where 17014004 does (read on an EHBH08DA9W: 0x0A with the main zone weather
+// dependent and the tank fixed, 0x02 with the main zone fixed, 0x0B with the tank weather dependent; 374 stayed 0x77)
+void test_17014002_takes_both_modes_from_the_setpoint_mode_byte()
+{
+    const ControlProfile &p = FakeUnit::profileFor("17014002");
+    TEST_ASSERT_EQUAL_STRING("17014002", p.softwareId);
+    unit.board(p);
+    unit.memory[374] = 0x77;
+    unit.memory[278] = 0x0A;
+    CurveControl c = fresh(CONTROL_LWT);
+    TEST_ASSERT_TRUE(c.identify(1000));
+    c.request(38);
+    c.tick(2000);
+    TEST_ASSERT_EQUAL(38 << 8, unit.word(0x175A));
+    TEST_ASSERT_EQUAL(38 << 8, unit.word(0x1798));
+    CurveControl h = fresh(CONTROL_DHW);
+    TEST_ASSERT_FALSE(h.identify(1000));
+    unit.memory[278] = 0x02;
+    CurveControl d = fresh(CONTROL_LWT);
+    TEST_ASSERT_FALSE(d.identify(1000));
+    unit.memory[278] = 0x0B;
+    CurveControl h2 = fresh(CONTROL_DHW);
+    TEST_ASSERT_TRUE(h2.identify(1000));
+    TEST_ASSERT_EQUAL(0, unit.badWrites);
+}
+
 // Unticking RAM only saves the held target in the unit's memory, like a fresh request, and ends the hold
 void test_ram_only_off_saves_the_held_target()
 {
@@ -1275,7 +1301,9 @@ void test_dhw_low_range_only_on_verified_software_in_ram_only()
         TEST_ASSERT_TRUE(c.identify(1000));
         TEST_ASSERT_EQUAL(45, c.minTarget);
         c.setRamOnly(true, 2000);
-        TEST_ASSERT_EQUAL(strcmp(p.softwareId, "20002203") == 0 || strcmp(p.softwareId, "20017704") == 0 ? 25 : 45, c.minTarget);
+        const bool low25 = strcmp(p.softwareId, "20002203") == 0 || strcmp(p.softwareId, "20017704") == 0 ||
+                           strcmp(p.softwareId, "17014002") == 0;
+        TEST_ASSERT_EQUAL(low25 ? 25 : 45, c.minTarget);
         TEST_ASSERT_EQUAL(55, c.maxTarget);
         TEST_ASSERT_EQUAL(35, c.minA);
         TEST_ASSERT_EQUAL(45, c.minB);
@@ -1898,7 +1926,7 @@ void test_power_limit_on_every_mapped_board()
         TEST_ASSERT_EQUAL(LIMIT_CURRENT, a.kind);
         TEST_ASSERT_EQUAL_FLOAT(p.limit.ramActive ? 50.0f : -1.0f, a.active); // unknown where not mapped (20002202)
     }
-    TEST_ASSERT_EQUAL(14, mapped); // 20017701, 20017702, 20002202, 20007902 and 9051 from their owners' dumps and reads included
+    TEST_ASSERT_EQUAL(15, mapped); // 20017701, 20017702, 20002202, 20007902, 17014002 and 9051 from their owners' dumps and reads included
     TEST_ASSERT_EQUAL(0, unit.badWrites);
 }
 
@@ -2044,7 +2072,7 @@ void test_every_mapped_software_reads_its_meter_and_counters()
         }
         TEST_ASSERT_EQUAL(0, unit.ramWrites + unit.memoryWrites);
     }
-    TEST_ASSERT_EQUAL(16, mapped); // the Hybrid (9051), 20007902 and 17014004 included
+    TEST_ASSERT_EQUAL(17, mapped); // the Hybrid (9051), 20007902, 17014004 and 17014002 included
 }
 
 // 20002203: the heat produced, the compressor and pump hours and the compressor starts of the interface, 32-bit
@@ -2375,6 +2403,7 @@ int main(int, char **)
     RUN_TEST(test_ram_only_hold_from_the_saved_configuration);
     RUN_TEST(test_ram_only_hold_is_written_within_the_limits);
     RUN_TEST(test_17014004_takes_the_leaving_water_mode_from_the_setpoint_mode_byte);
+    RUN_TEST(test_17014002_takes_both_modes_from_the_setpoint_mode_byte);
     RUN_TEST(test_ram_only_hold_ends_when_nobody_refreshes_it);
     RUN_TEST(test_ram_only_hold_timeout_off_and_after_a_restart);
     RUN_TEST(test_hold_timeout_leaves_a_saved_target_alone);

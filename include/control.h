@@ -161,6 +161,22 @@ static const ControlProfile CONTROL_PROFILES[] = {
      {},
      0x08A0,
      {0x1976, 0x195A, 0x1908, 0x1956, 0x1A2A, 0x1986, 0x191C, 0x196A, 0x089C}},
+    // The same 4-8 kW boards on a still earlier software: no image of it, the addresses come from two memory dumps of
+    // an EHBH08DA9W and what its interface showed then, matched against 17014006's layout: the converted settings,
+    // the targets and the counters sit 0x0E lower, the meter 0x0C lower, the range records 0x41 lower, the limitation
+    // bytes 0x38 lower. The curves, their ranges, both effective targets and the meter read as the interface showed
+    // them, and followed it: [1-03], [0-0B] / [0-0C] (memory bytes 373, 366 / 367), [4-08] and [5-09]. The setpoint
+    // modes are where 17014004 keeps them (byte 278: 0x0A, the main zone fixed 0x02, the tank weather dependent 0x0B).
+    // Written on that unit in the working memory only: the leaving water target, the power limit and the hot water
+    // target, which goes down to 25 °C there. With the tank on reheat only ([6-0D] = 0) the unit aims for the curve at
+    // all times (38, 30 and 25 as written); on reheat + scheduled only during a scheduled comfort run, otherwise for
+    // its reheat setpoint [6-0C]. The hours and the starts are not on that unit's interface to compare.
+    {"17014002",
+     {0x1758, 0x1796, 366, 367, 0x2E74, 0x2E79, 278, 0x01, 0x11E4, 0x1430, 25},
+     {0x175A, 0x1798, 373, 372, 0x2E83, 0x2E7E, 278, 0x18, 0x1248, 0},
+     {0x2DAC, 0x2DAD, 0x175E, 0x2D8C, 0x18D2, 0},
+     0x089A,
+     {0x196E, 0x1952, 0x1900, 0x194E, 0x1A22, 0x197E, 0x1914, 0x1962, 0x0896}},
     // 4-8 kW EHSH/EHSX P30/P50 D series (Altherma 3 R ECH2O)
     {"17019A04",
      {0x162A, 0x1668, 366, 367, 0x2EBE, 0x2EC3, 278, 0x01, 0x10B6, 0x1302},
