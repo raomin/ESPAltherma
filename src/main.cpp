@@ -309,6 +309,7 @@ static void m5Begin()
   auto cfg = M5.config();
   cfg.internal_rtc = false;
   M5.begin(cfg);
+  M5.Power.setBatteryCharge(false); // test build for #732: the power chip is set up as usual, the battery is not charged
 }
 #endif
 
