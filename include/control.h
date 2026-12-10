@@ -91,6 +91,18 @@ struct UnitCounters
   uint16_t hoursBoilerHeating, hoursBoilerDhw; // the gas boiler of the Altherma Hybrid
 };
 
+// A scheduled disinfection of the tank, in two bits of the RAM: one set while a disinfection runs, the other when
+// the last one did not complete (its time limit reached before the hold time was over, or stopped before its end),
+// kept across restarts until the next one starts. Both found in the board's software (#702), not yet seen to change
+// on a unit. The on/off byte of the memory image (index 77) has bit 7 set for either of the two, in every software.
+struct DisinfectionBits
+{
+  uint16_t ramRunning;      // its bit set while a disinfection runs (0: not mapped)
+  uint8_t runningMask;
+  uint16_t ramNotCompleted; // its bit set while the last disinfection is not completed (0: not mapped)
+  uint8_t notCompletedMask;
+};
+
 struct ControlProfile
 {
   const char *softwareId; // software version of the hydro board, 8 digits as reported by the 'L' command
@@ -102,6 +114,7 @@ struct ControlProfile
   CurveSpec cool;         // cooling leaving water target of the main zone (experimental, 20002203 only)
   CurveSpec add;          // heating leaving water target of the additional zone (experimental, 20002203 only)
   uint16_t ramWaterBar;   // the water pressure the Hybrid's gas boiler measures, a float in bar (0: not mapped)
+  DisinfectionBits disinfection; // a scheduled disinfection of the tank, running or not completed (0: not mapped)
 };
 
 // The energy meter (the heat produced since the installation, the user interface's energy data) is a 32-bit count
@@ -201,7 +214,10 @@ static const ControlProfile CONTROL_PROFILES[] = {
      // additional zone's setpoint mode is kept is not known: not checked. Neither a cooling run nor two zones with
      // real valves were seen yet.
      {0x3466, 0x34A4, 378, 377, 0x4FC9, 0x4FC4, 374, 0x0C, 0x2F3C, 0},
-     {0x3474, 0x34B2, 358, 359, 0x4F92, 0x4F97, 0, 0, 0x2F44, 0}},
+     {0x3474, 0x34B2, 358, 359, 0x4F92, 0x4F97, 0, 0, 0x2F44, 0},
+     0,
+     // The disinfection: running bit 3 of 0x2DF8, not completed bit 4 of 0x2E06, from the board's software
+     {0x2DF8, 0x08, 0x2E06, 0x10}},
     // 11-16 kW EBBH/EBBX DF, EBVH/EBVX/EBVZ S18/S23 DJ and EBSH/EBSX(B) P30/P50 DF and DG series (Altherma 3 H F
     // and its ECH2O, on ERLA outdoor units)
     {"20007903",
@@ -1527,18 +1543,6 @@ inline bool unitModelLooksValid(const char *name)
 // A heat pump just powered up answers before it has loaded its counts into RAM: they read 0 for a minute or so. A
 // meter in use is never back at 0, so a count of 0 means "not ready": nothing is published (a lifetime total going
 // to 0 and back would count twice in Home Assistant's statistics), and the unit is tried again a minute later.
-// A scheduled disinfection of the tank, running: a bit of the on/off byte in the image of the board's memory (the
-// one with hot water and space heating on or off). On 20002203 the byte read 156 instead of 28 from the start of a
-// disinfection until it was switched off on the interface (doc/memory-20002203.md). Read with the meter, so only
-// where the meter is mapped. Not seen yet: a disinfection that ends by itself.
-struct DisinfectionFlag
-{
-  const char *softwareId;
-  uint16_t memIndex; // the byte in the memory image ('I' command)
-  uint8_t mask;      // its bit set while a disinfection runs
-};
-static const DisinfectionFlag DISINFECTION_FLAGS[] = {{"20002203", 77, 0x80}};
-
 struct MeterReader : X10aClient
 {
   const ControlProfile *profile = nullptr;
@@ -1553,8 +1557,8 @@ struct MeterReader : X10aClient
   bool counterKnown[UNIT_COUNTER_COUNT] = {false}; // the last read gave it
   float waterBar = 0;                              // the boiler's water pressure where mapped, as last read
   bool waterBarKnown = false;                      // the last read gave it
-  const DisinfectionFlag *disinfectionFlag = nullptr; // where this board shows a disinfection running (nullptr: not known)
-  int disinfection = -1;                              // 1 running, 0 not, -1 not known (the last read failed, or not mapped)
+  int disinfectionRunning = -1;                    // 1 yes, 0 no, -1 not known (the last read failed, or not mapped)
+  int disinfectionNotCompleted = -1;               // the same
 
   void reset()
   {
@@ -1565,8 +1569,7 @@ struct MeterReader : X10aClient
     modelTries = 0;
     heatKWh = 0;
     known = false;
-    disinfectionFlag = nullptr;
-    disinfection = -1;
+    disinfectionRunning = disinfectionNotCompleted = -1;
     checkedAt = readAt = 0;
     forgetCounters();
     memset(counter, 0, sizeof(counter));
@@ -1601,13 +1604,25 @@ struct MeterReader : X10aClient
     }
   }
 
+  bool disinfectionMapped() const { return profile != nullptr && profile->disinfection.ramRunning != 0; }
+
+  // A bit of the RAM: 1 set, 0 not, -1 not known (not mapped, or no answer)
+  int readRamBit(uint16_t addr, uint8_t mask)
+  {
+    uint8_t b[16];
+    if (addr == 0 || !readRam(addr, b))
+      return -1;
+    return (b[0] & mask) ? 1 : 0;
+  }
+
   void readDisinfection()
   {
-    uint8_t b = 0;
-    if (disinfectionFlag == nullptr || !readMemory(disinfectionFlag->memIndex, b))
-      disinfection = -1;
-    else
-      disinfection = (b & disinfectionFlag->mask) ? 1 : 0;
+    disinfectionRunning = disinfectionNotCompleted = -1;
+    if (!disinfectionMapped())
+      return;
+    const DisinfectionBits &bits = profile->disinfection;
+    disinfectionRunning = readRamBit(bits.ramRunning, bits.runningMask);
+    disinfectionNotCompleted = readRamBit(bits.ramNotCompleted, bits.notCompletedMask);
   }
 
   void forgetCounters()
@@ -1654,10 +1669,6 @@ struct MeterReader : X10aClient
     for (size_t i = 0; i < CONTROL_PROFILE_COUNT; i++)
       if (strcmp(CONTROL_PROFILES[i].softwareId, softwareId) == 0)
         profile = &CONTROL_PROFILES[i];
-    disinfectionFlag = nullptr;
-    for (const DisinfectionFlag &f : DISINFECTION_FLAGS)
-      if (strcmp(f.softwareId, softwareId) == 0)
-        disinfectionFlag = &f;
     if (profile == nullptr || profile->ramHeatKwh == 0)
     {
       status = CONTROL_UNSUPPORTED;

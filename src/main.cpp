@@ -823,13 +823,15 @@ static const HaSensor UNIT_MODEL_LABEL = {"Unit model", ESP_SENSOR_TEXT};
 // reads 0 on that unit, hence a name of its own
 static const HaSensor WATER_BAR_LABEL = {"Boiler water pressure (bar)", ESP_SENSOR_BAR};
 
-// A scheduled disinfection of the tank running (control.h DisinfectionFlag): a binary sensor, ON/OFF as the readings
-static const HaSensor DISINFECTION_LABEL = {"Disinfection running", -1, 300};
+// A scheduled disinfection of the tank (control.h DisinfectionBits): two binary sensors, ON/OFF as the readings.
+// Running means running; a disinfection that did not complete stays on the second one until the next one starts.
+static const HaSensor DISINFECTION_RUNNING_LABEL = {"Disinfection running", -1, 300};
+static const HaSensor DISINFECTION_NOT_COMPLETED_LABEL = {"Disinfection not completed", -1, 300};
 
-// Room for every extra sensor: the statistics, the DIII values, the unit's meter, its model, the disinfection, its
-// counters and the boiler's water pressure
+// Room for every extra sensor: the statistics, the DIII values, the unit's meter, its model, the disinfection's two,
+// its counters and the boiler's water pressure
 static constexpr size_t HA_EXTRA_LABELS_MAX = sizeof(STATS_LABELS) / sizeof(STATS_LABELS[0]) +
-                                             sizeof(DIII_LABELS) / sizeof(DIII_LABELS[0]) + 4 + UNIT_COUNTER_COUNT;
+                                             sizeof(DIII_LABELS) / sizeof(DIII_LABELS[0]) + 5 + UNIT_COUNTER_COUNT;
 
 // The statistics, the DIII values and the unit's meter share the one list of extra Home Assistant sensors. The
 // DIII ones only once the reader found its outdoor unit, the meter once read (no empty sensors on the other units).
@@ -848,8 +850,11 @@ void haExtraSetup()
     extra[n++] = METER_LABEL;
   if (unitMeter.model[0])
     extra[n++] = UNIT_MODEL_LABEL;
-  if (unitMeter.status == CONTROL_READY && unitMeter.disinfectionFlag != nullptr)
-    extra[n++] = DISINFECTION_LABEL;
+  if (unitMeter.status == CONTROL_READY && unitMeter.disinfectionMapped())
+  {
+    extra[n++] = DISINFECTION_RUNNING_LABEL;
+    extra[n++] = DISINFECTION_NOT_COMPLETED_LABEL;
+  }
   for (size_t i = 0; unitMeter.status == CONTROL_READY && i < UNIT_COUNTER_COUNT; i++)
     if (unitMeter.counterMapped(i))
       extra[n++] = HaSensor(UNIT_COUNTER_DEFS[i].label, unitCounterSensorType(UNIT_COUNTER_DEFS[i]));
@@ -869,6 +874,17 @@ void diiiAppendJson(char *buf, size_t size)
   valuesUnlock();
 }
 
+// A binary value as an ATTR key: ON/OFF (1/0 where the binary sensors are numbers), null while not known
+static void appendBinaryJson(char *buf, size_t size, const char *label, int state)
+{
+  size_t n = strlen(buf);
+  const char *on = config.binaryAsNumber ? "1" : "ON", *off = config.binaryAsNumber ? "0" : "OFF";
+  if (state < 0)
+    snprintf(buf + n, size - n, "\"%s\":null,", label);
+  else
+    snprintf(buf + n, size - n, "\"%s\":\"%s\",", label, state ? on : off);
+}
+
 // The unit's own energy meter as an ATTR key (mqtt.h): null while a read fails, absent on the boards not mapped
 void meterAppendJson(char *buf, size_t size)
 {
@@ -882,14 +898,10 @@ void meterAppendJson(char *buf, size_t size)
     snprintf(buf + n, size - n, "\"%s\":%lu,", METER_LABEL.label, (unsigned long)unitMeter.heatKWh);
   else
     snprintf(buf + n, size - n, "\"%s\":null,", METER_LABEL.label);
-  if (unitMeter.disinfectionFlag != nullptr)
+  if (unitMeter.disinfectionMapped())
   {
-    n = strlen(buf);
-    const char *on = config.binaryAsNumber ? "1" : "ON", *off = config.binaryAsNumber ? "0" : "OFF";
-    if (unitMeter.disinfection < 0)
-      snprintf(buf + n, size - n, "\"%s\":null,", DISINFECTION_LABEL.label);
-    else
-      snprintf(buf + n, size - n, "\"%s\":\"%s\",", DISINFECTION_LABEL.label, unitMeter.disinfection ? on : off);
+    appendBinaryJson(buf, size, DISINFECTION_RUNNING_LABEL.label, unitMeter.disinfectionRunning);
+    appendBinaryJson(buf, size, DISINFECTION_NOT_COMPLETED_LABEL.label, unitMeter.disinfectionNotCompleted);
   }
   for (size_t i = 0; i < UNIT_COUNTER_COUNT; i++) // the unit's hours, starts and energy where mapped: null while not known
   {
@@ -979,7 +991,7 @@ void statsAppendJson(char *buf, size_t size)
 #define VALUES_ROOM_BOARD 320 // the board's supply (M5), signal, address, free memory and uptime
 #define VALUES_ROOM_STATS 900 // 18 statistics: 536 characters of names, a figure each
 #define VALUES_ROOM_DIII 700  // 19 DIII values: 364 characters of names
-#define VALUES_ROOM_METER 1140 // the unit's model, its meter, the disinfection, its 15 counters and the boiler's pressure: 722 characters of names
+#define VALUES_ROOM_METER 1180 // the unit's model, its meter, the disinfection's two, its 15 counters and the boiler's pressure: 748 characters of names
 static size_t valuesMessageRoom()
 {
   size_t room = VALUES_ROOM_BOARD + MQTT_JSON_FRAME_ROOM;
