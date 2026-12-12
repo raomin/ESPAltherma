@@ -14,6 +14,7 @@ extern const char *haDeviceId;   // identifier of the device in Home Assistant
 extern const char *haDeviceName; // its name
 extern const char *haDeviceModel; // its model: the unit's own name once read, "Altherma" until then
 extern const char *haAttrTopic;  // the topic of the readings
+extern const char *haLwtTopic;   // the topic of the will, the availability of every entity
 extern const char *haHostname;   // web configuration URL; main-loop settings application owns the string
 
 /*

@@ -159,6 +159,7 @@ void setupMqttClient()
   haDeviceId = mqttTopics.deviceId;
   haDeviceName = mqttTopics.deviceName;
   haAttrTopic = mqttTopics.attr;
+  haLwtTopic = mqttTopics.lwt;
   mqttSerial.begin(&client, mqttTopics.log);
   if (config.mqttTls)
   {
