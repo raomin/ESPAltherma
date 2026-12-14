@@ -162,6 +162,62 @@ void test_defrost_and_buh(void)
     TEST_ASSERT_FALSE(isnan(s.cop));
 }
 
+// A unit without a backup heater whose board sets the bit while the thermostat is off (#741: on for 8 hours, 26 kWh
+// counted that nothing drew). With the pump stopped the bit is not a heater: nothing is counted
+void test_heater_bit_in_standing_water_is_not_counted(void)
+{
+    StatsDay rtc;
+    Stats s = fresh(rtc);
+    for (int i = 0; i < 5; i++)
+        s.update(heating(), T0 + i * 60, 10 + i * 60);
+    float elec = rtc.elecKWh[0];
+    StatsInput off = heating(0);
+    off.flow = 0;
+    off.amp = 0;
+    off.buh = 1;
+    for (int i = 5; i < 65; i++)
+        s.update(off, T0 + i * 60, 10 + i * 60);
+    TEST_ASSERT_EQUAL(0, rtc.buhSec);
+    TEST_ASSERT_FLOAT_WITHIN(0.001, elec, rtc.elecKWh[0]);
+    TEST_ASSERT_FALSE(s.heaterNotHeating); // nothing to say: the pump is simply off
+    // a unit that never showed a flow keeps the old count: its flow value cannot be trusted to say "stopped"
+    StatsDay rtc2;
+    Stats t = fresh(rtc2);
+    t.update(off, T0, 10);
+    t.update(off, T0 + 60, 70);
+    TEST_ASSERT_EQUAL(60, rtc2.buhSec);
+}
+
+// The bit during a defrost on a unit without a heater (#717): water flows, and the sensor after the heater reads what
+// the one before it does. Counted until three minutes have shown no rise, then not, and not at all the next time; a
+// heater that does heat is counted again at once
+void test_heater_bit_without_a_rise_across_the_heater_stops_counting(void)
+{
+    StatsDay rtc;
+    Stats s = fresh(rtc);
+    StatsInput d = heating();
+    d.lwAfter = 35.1f; // 3 kW at 12 l/min would give 3.6 K
+    d.buh = 1;
+    for (int i = 0; i <= 10; i++)
+        s.update(d, T0 + i * 60, 10 + i * 60);
+    TEST_ASSERT_EQUAL(120, rtc.buhSec); // a reading a minute: the one at three minutes settles it
+    TEST_ASSERT_TRUE(s.heaterNotHeating);
+    TEST_ASSERT_FLOAT_WITHIN(0.01, 6 * 230 / 1000.0f, s.elecKW); // the compressor alone
+    s.heaterNotHeating = false;
+    StatsInput n = heating();
+    n.lwAfter = 35.1f;
+    s.update(n, T0 + 660, 670);
+    for (int i = 12; i <= 16; i++)
+        s.update(d, T0 + i * 60, 10 + i * 60); // the next defrost
+    TEST_ASSERT_EQUAL(120, rtc.buhSec);
+    TEST_ASSERT_FALSE(s.heaterNotHeating); // said once
+    d.lwAfter = 38; // a heater after all
+    s.update(d, T0 + 17 * 60, 10 + 17 * 60);
+    s.update(d, T0 + 18 * 60, 10 + 18 * 60);
+    TEST_ASSERT_EQUAL(120 + 120, rtc.buhSec);
+    TEST_ASSERT_FLOAT_WITHIN(0.01, 6 * 230 / 1000.0f + 3, s.elecKW);
+}
+
 // The second step on alone, as some units switch it (#724): the heater's time counts, with that step's own kW
 void test_buh_second_step_alone(void)
 {
@@ -486,6 +542,8 @@ int main(int argc, char **argv)
     RUN_TEST(test_day_energy_per_mode);
     RUN_TEST(test_cycles);
     RUN_TEST(test_defrost_and_buh);
+    RUN_TEST(test_heater_bit_in_standing_water_is_not_counted);
+    RUN_TEST(test_heater_bit_without_a_rise_across_the_heater_stops_counting);
     RUN_TEST(test_buh_second_step_alone);
     RUN_TEST(test_heater_in_tank_takes_the_exchanger_outlet);
     RUN_TEST(test_heater_in_tank_counts_its_heat);

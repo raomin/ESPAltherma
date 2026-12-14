@@ -941,6 +941,12 @@ static void statsUpdate()
     stats.noReading();
   else
     stats.update(in, statsEpoch(), millis() / 1000);
+  if (stats.heaterNotHeating)
+  {
+    stats.heaterNotHeating = false;
+    mqttSerial.println("Backup heater reported on with no rise in the leaving water: not counted in the statistics");
+    eventAddf("Backup heater on, water not heated: not counted (none fitted? steps to 0)");
+  }
 }
 
 // The statistics as ATTR keys, in the order of STATS_LABELS; null when not known. The "Stats:" prefix keeps them
