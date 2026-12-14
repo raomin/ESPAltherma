@@ -88,6 +88,16 @@ size_t x10aExchange(const uint8_t *frame, size_t len, uint8_t *reply, size_t max
     {
       reply[n++] = MySerial.read();
       last = millis();
+      if (n == 1 && reply[0] == 0xFF)
+      {
+        // As in queryRegistryUnlocked: a glitch on the line in front of the reply. No reply starts with 0xFF (a
+        // command answers with its own letter, a refusal with 0x15, a registry with 0x40), and with it in front
+        // the software id, the unit's counters and the targets were lost on a line where the registries were
+        // read again (#732).
+        n = 0;
+        x10aStrayBytes++;
+        continue;
+      }
       if (!echoSkipped && n == len && memcmp(reply, frame, len) == 0)
       {
         echoSkipped = true; // our own frame, echoed by a bidirectional level shifter (#585)

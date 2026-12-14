@@ -100,4 +100,26 @@ void test_protocol_s_reply_is_not_filtered()
     TEST_ASSERT_EQUAL_UINT32(before,x10aStrayBytes);
     TEST_ASSERT_EQUAL_UINT8(0xFF,buffer[0]);
 }
-int main(int,char**){UNITY_BEGIN();RUN_TEST(test_stray_ff_before_the_reply_is_dropped);RUN_TEST(test_stray_ff_does_not_hide_a_bad_frame_nor_the_echo);RUN_TEST(test_protocol_s_reply_is_not_filtered);RUN_TEST(test_real_query_accepts_frame_across_millis_wrap);RUN_TEST(test_frame_completed_exactly_at_deadline_is_valid);RUN_TEST(test_late_partial_empty_and_bad_crc_replies_fail);RUN_TEST(test_echo_and_error_handling_are_preserved);return UNITY_END();}
+// The command replies (software id, memory reads, the unit's counters) get the same handling
+void test_stray_ff_before_a_command_reply_is_dropped()
+{
+    const uint8_t query[]={0x02,0x4C,0xB1};
+    uint8_t reply[24]={};
+    uint32_t before=x10aStrayBytes;
+    MySerial.response={0xFF,0xFF,0x4C,0x03,0x22,0x00,0x20,0x6E};
+    size_t n=x10aExchange(query,sizeof(query),reply,sizeof(reply),300);
+    TEST_ASSERT_EQUAL(6,n);
+    TEST_ASSERT_EQUAL_UINT8(0x4C,reply[0]);
+    TEST_ASSERT_EQUAL_UINT8(0x6E,reply[5]);
+    TEST_ASSERT_EQUAL_UINT32(before+2,x10aStrayBytes);
+    MySerial.response={0x4C,0xFF,0x22,0x00,0x20,0x6E}; // a 0xFF inside the reply is data
+    n=x10aExchange(query,sizeof(query),reply,sizeof(reply),300);
+    TEST_ASSERT_EQUAL(6,n);
+    TEST_ASSERT_EQUAL_UINT8(0xFF,reply[1]);
+    TEST_ASSERT_EQUAL_UINT32(before+2,x10aStrayBytes);
+    MySerial.echo=true;MySerial.response={0xFF,0x4C,0x03,0x22,0x00,0x20,0x6E}; // our frame handed back, noise, the reply
+    n=x10aExchange(query,sizeof(query),reply,sizeof(reply),300);
+    TEST_ASSERT_EQUAL(6,n);
+    TEST_ASSERT_EQUAL_UINT8(0x4C,reply[0]);
+}
+int main(int,char**){UNITY_BEGIN();RUN_TEST(test_stray_ff_before_a_command_reply_is_dropped);RUN_TEST(test_stray_ff_before_the_reply_is_dropped);RUN_TEST(test_stray_ff_does_not_hide_a_bad_frame_nor_the_echo);RUN_TEST(test_protocol_s_reply_is_not_filtered);RUN_TEST(test_real_query_accepts_frame_across_millis_wrap);RUN_TEST(test_frame_completed_exactly_at_deadline_is_valid);RUN_TEST(test_late_partial_empty_and_bad_crc_replies_fail);RUN_TEST(test_echo_and_error_handling_are_preserved);return UNITY_END();}
