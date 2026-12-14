@@ -86,7 +86,7 @@ void MQTTSerial::drain()
     size_t len;
     while ((len = _ring.pop(chunk, sizeof(chunk))) > 0)
     {
-#if defined(ARDUINO_M5Stick_C) || defined(ARDUINO_M5Stack_Tough)
+#if 0 // test build for #732: the log is not drawn on the screen
         if (M5.Lcd.getCursorY()+13>M5.Lcd.height()){
             M5.Lcd.fillScreen(TFT_BLACK);
             M5.Lcd.setCursor(0,0);
