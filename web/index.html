@@ -858,7 +858,8 @@ function renderLimit(c) {
   const u = c.unit || 'kW';
   $('#limitUnit').textContent = u;
   if (!ready) sub.textContent = reasons[c.status] || c.status;
-  else if (c.on) sub.textContent = t('Limited to {n} {u}. The unit applies {a} {u}.', {n: c.value, u, a: c.active >= 0 ? c.active : '?'});
+  else if (c.on) sub.textContent = t('Limited to {n} {u}. The unit applies {a} {u}.', {n: c.value, u, a: c.active >= 0 ? c.active : '?'}) +
+    (c.blocked ? ' ' + t('Heat is asked for and the compressor has stayed off for more than 15 minutes under this limit: it may be too low for a start.') : '');
   else sub.textContent = t('No limit from ESPAltherma. The unit allows {min} to {max} {u}; under the compressor minimum it stops.', {min: c.min, max: c.max, u});
   const v = $('#limitVal'), on = $('#limitOn');
   v.disabled = $('#limitSet').disabled = on.disabled = !ready;

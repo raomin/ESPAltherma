@@ -307,6 +307,7 @@
  "Held in the working memory of the unit, not saved.": "Im Arbeitsspeicher der Einheit gehalten, nicht gespeichert.",
  "Before ESPAltherma, the curve of the unit was {lo} °C to {hi} °C.": "Vor ESPAltherma ging die Kurve der Einheit von {lo} °C bis {hi} °C.",
  "Limited to {n} {u}. The unit applies {a} {u}.": "Begrenzt auf {n} {u}. Das Gerät wendet {a} {u} an.",
+ "Heat is asked for and the compressor has stayed off for more than 15 minutes under this limit: it may be too low for a start.": "Wärme wird angefordert und der Verdichter steht unter dieser Begrenzung seit über 15 Minuten still: Sie ist möglicherweise zu niedrig für einen Start.",
  "No limit from ESPAltherma. The unit allows {min} to {max} {u}; under the compressor minimum it stops.": "Keine Grenze von ESPAltherma. Das Gerät erlaubt {min} bis {max} {u}; unter dem Verdichter-Minimum hält es an.",
  "Enter a number.": "Geben Sie eine Zahl ein.",
  "Sent. The limit applies within a few seconds.": "Gesendet. Die Grenze gilt in wenigen Sekunden.",

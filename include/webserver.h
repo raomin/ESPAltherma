@@ -316,6 +316,7 @@ static void limitJson(JsonObject c, const LimitControl &k)
     c["enable"] = k.enable;
     c["on"] = k.on;
     c["value"] = k.value;
+    c["blocked"] = limitBlocked;
   }
 }
 

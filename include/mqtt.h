@@ -71,6 +71,7 @@ extern Converter converter;
 extern CurveControl dhwControl, lwtControl, coolControl, addControl;
 extern LimitControl limitControl;
 static bool limitDiscoveryOn = false;   // the power limit entities are in Home Assistant
+bool limitBlocked = false;              // heat asked under the limit and the compressor stays off (limitwatch.h)
 static bool updateDiscoveryOn = false;  // the firmware update entity is in Home Assistant
 static LimitKind limitDiscoveryKind = LIMIT_POWER;
 
@@ -844,13 +845,13 @@ void publishLimit()
   }
   if (ready)
   {
-    char value[16], attrs[160];
+    char value[16], attrs[192];
     float shown = c.on && c.value >= 0 ? c.value : c.limit;
     snprintf(value, sizeof(value), "%.1f", shown);
     mqttPublish(mqttTopics.limitState, value, true);
     mqttPublish(mqttTopics.limitOnState, c.on ? "ON" : "OFF", true);
-    snprintf(attrs, sizeof(attrs), "{\"active\":%.1f,\"unit_limit\":%.1f,\"enable\":%d,\"kind\":\"%s\",\"min\":%.1f,\"max\":%.1f}",
-             c.active, c.limit, c.enable, unit, c.minLimit, c.maxLimit);
+    snprintf(attrs, sizeof(attrs), "{\"active\":%.1f,\"unit_limit\":%.1f,\"enable\":%d,\"kind\":\"%s\",\"min\":%.1f,\"max\":%.1f,\"blocked\":%s}",
+             c.active, c.limit, c.enable, unit, c.minLimit, c.maxLimit, limitBlocked ? "true" : "false");
     mqttPublish(mqttTopics.limitAttrs, attrs, true);
   }
 }

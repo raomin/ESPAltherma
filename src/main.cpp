@@ -26,6 +26,7 @@
 #include "control.h"
 #include "diii_comm.h"
 #include "stats.h"
+#include "limitwatch.h"
 #include "survey.h"
 #include "catalog.h"
 #include "detect.h"
@@ -980,10 +981,36 @@ static size_t valuesMessageRoom()
   return mqttJsonRoomRounded(room);
 }
 
+// The power limit that keeps the unit from heating (limitwatch.h), from the values of this poll. The thermostat
+// and the compressor's speed must be among the selected values; without them nothing is said.
+static void limitWatchUpdate()
+{
+  static LimitWatch watch;
+  bool stale = false;
+  float inv = statsValue({"INV frequency", "INV Comp. Frequency"}, &stale);
+  int asked = statsFlag({"I/U Thermostat ON/OFF", "Thermostat ON/OFF"}, &stale);
+  if (stale)
+    return; // not a reading of this cycle
+  bool limitOn = config.powerLimit && limitControl.status == CONTROL_READY && limitControl.on;
+  watch.update(limitOn, asked, inv, millis());
+  if (!watch.changed)
+    return;
+  watch.changed = false;
+  limitBlocked = watch.blocked;
+  limitControl.changed = true; // its attributes go out again
+  if (watch.blocked)
+  {
+    const char *unit = limitControl.kind == LIMIT_POWER ? "kW" : "A";
+    mqttSerial.printf("Power limit %.1f %s: heat asked for 15 min, the compressor has not started\n", limitControl.value, unit);
+    eventAddf("Power limit %.1f %s: heat asked for 15 min, compressor still at 0", limitControl.value, unit);
+  }
+}
+
 void publishValues()
 {
   valuesLock();
   statsUpdate();
+  limitWatchUpdate();
   if (config.oneValOneTopic)
   {
     valuesUnlock();
