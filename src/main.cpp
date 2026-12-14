@@ -160,6 +160,11 @@ boolean display_sleeping = false;
 void wakeScreen()
 {
   M5.Display.wakeup();
+  if (display_sleeping)
+  { // nothing was drawn while it slept (mqttserial.h): the log starts again on a clean screen
+    M5.Lcd.fillScreen(TFT_BLACK);
+    M5.Lcd.setCursor(0, 0);
+  }
   M5.Display.setBrightness(SCREEN_BRIGHTNESS);
   LCDTimeout = millis() + 30000;
   display_sleeping = false;

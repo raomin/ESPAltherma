@@ -9,6 +9,8 @@
 #include "logbuf.h"
 #include "stage.h"
 
+extern bool display_sleeping; // main.cpp: the M5 screen went dark after its 30 s
+
 // Log stream: written to Serial right away, and queued for MQTT (espaltherma/log) and the M5 screen.
 // The queue is drained by the main loop, so logging is safe from any task.
 class MQTTSerial: public Stream
@@ -87,11 +89,16 @@ void MQTTSerial::drain()
     while ((len = _ring.pop(chunk, sizeof(chunk))) > 0)
     {
 #if defined(ARDUINO_M5Stick_C) || defined(ARDUINO_M5Stack_Tough)
-        if (M5.Lcd.getCursorY()+13>M5.Lcd.height()){
-            M5.Lcd.fillScreen(TFT_BLACK);
-            M5.Lcd.setCursor(0,0);
+        // Not while the screen sleeps: the log was drawn on it all the same, at every query of the heat pump, for
+        // nobody to see. That is display traffic next to the serial port's pins on the small boards (#732).
+        if (!display_sleeping)
+        {
+            if (M5.Lcd.getCursorY()+13>M5.Lcd.height()){
+                M5.Lcd.fillScreen(TFT_BLACK);
+                M5.Lcd.setCursor(0,0);
+            }
+            M5.Lcd.print(chunk);
         }
-        M5.Lcd.print(chunk);
 #endif
         if (!config.disableLogMessages && !mqttWriteFailed && _client!=nullptr &&_client->connected()){ // connected over WiFi or Ethernet
             bool fits = MQTT_MAX_HEADER_SIZE + 2 + strlen(_topic) + len <= _client->getBufferSize();
