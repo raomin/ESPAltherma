@@ -1167,6 +1167,15 @@ static void controlTick(CurveControl &c, bool enabled, const char *what)
   }
   if (c.status != before)
     mqttSerial.printf("%s target control: %s (software %s)\n", what, controlStatusName(c.status), c.softwareId);
+  // A unit that gives no software id: what came back goes to the event history, once per start. An owner's unit
+  // read through a bi-zone module answers the registries and the memory reads, and not this (#604).
+  static bool idNoted = false;
+  if (c.status == CONTROL_NO_ANSWER && before != CONTROL_NO_ANSWER && !c.softwareId[0] && !idNoted)
+  {
+    idNoted = true;
+    eventAddf("No software id: command %d bytes, registry 0x60 %d bytes %02X %02X %02X %02X", c.idCommandBytes, c.idRegistryBytes,
+              c.idRegistryHead[0], c.idRegistryHead[1], c.idRegistryHead[2], c.idRegistryHead[3]);
+  }
   int k = c.kind;
   if (before != CONTROL_READY && c.status == CONTROL_READY && c.origA < 0 && config.ctlOrig[k][0] >= 0 &&
       strcmp(config.ctlOrigSw, c.softwareId) == 0)

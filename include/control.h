@@ -434,6 +434,11 @@ struct X10aClient
 {
   X10aExchangeFn exchange = nullptr;
   unsigned writes = 0; // frames written to the unit (statistics)
+  // What the last identification received, for the event history when it gives nothing: the bytes that answered
+  // the software command and registry 0x60 (-1: not asked), and the first four of the latter
+  size_t lastReply = 0;
+  int idCommandBytes = -1, idRegistryBytes = -1;
+  uint8_t idRegistryHead[4] = {0, 0, 0, 0};
 
   // --- protocol helpers: each returns false when the unit does not answer as expected
   bool command(uint8_t cmd, const uint8_t *data, size_t n, uint8_t *reply, size_t replyData, unsigned long firstByteMs = 300)
@@ -449,6 +454,7 @@ struct X10aClient
     for (int attempt = 0; attempt < 2; attempt++)
     {
       size_t r = exchange(frame, len, got, sizeof(got), firstByteMs);
+      lastReply = r;
       if (r >= 1 && got[0] == 0x15)
         return false;
       if (r < want || got[0] != cmd)
@@ -541,7 +547,11 @@ struct X10aClient
   {
     bool hasL = strlen(out9) == 8;
     uint8_t id[4];
-    if (command(0x4C, nullptr, 0, id, 4))
+    idRegistryBytes = -1;
+    lastReply = 0;
+    bool answered = command(0x4C, nullptr, 0, id, 4);
+    idCommandBytes = (int)lastReply;
+    if (answered)
     {
       snprintf(out9, 9, "%02X%02X%02X%02X", id[3], id[2], id[1], id[0]);
       return true;
@@ -554,6 +564,9 @@ struct X10aClient
       return false;
     size_t len = x10aFrame(0x40, &reg, 1, frame);
     size_t r = exchange(frame, len, got, sizeof(got), 300);
+    idRegistryBytes = (int)r;
+    for (size_t i = 0; i < sizeof(idRegistryHead); i++)
+      idRegistryHead[i] = i < r ? got[i] : 0;
     if (r < 4 || got[0] != 0x40 || got[1] != reg || got[2] < 18 || r < (size_t)got[2] + 2)
       return false; // no answer, or a payload too short to hold the two bytes
     uint8_t sum = 0;
