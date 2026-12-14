@@ -1,4 +1,5 @@
 #include <unity.h>
+#include <ArduinoJson.h>
 #include "../../src/homeassistant.cpp"
 
 void test_compact_extra_metadata_preserves_discovery()
@@ -40,10 +41,62 @@ void test_extra_components_are_removed_when_disabled()
     haExtraLabels = nullptr;
 }
 
+// #729: every entity follows the will, given once at the root of the device payload, and none carries an
+// expiry: the readings the board keeps through a heat pump restart (#714) must not read "unavailable".
+static void appendTo(void *ctx, const char *data, size_t len) { static_cast<std::string *>(ctx)->append(data, len); }
+
+void test_device_payload_gives_availability_once_and_no_expiry()
+{
+    const char *lwt = haLwtTopic;
+    const char *attr = haAttrTopic;
+    haLwtTopic = "cellar/LWT"; // a configured base topic, not the default
+    haAttrTopic = "cellar/ATTR";
+    const LabelDef labels[] = {
+        LabelDef(0x60, 2, 105, 2, 1, "Leaving water temp. before BUH (R1T)"),
+        LabelDef(0x30, 0, 307, 1, -1, "Compressor"), // a binary sensor
+    };
+    const std::vector<HaComponent> removed = {{"old_value", "sensor"}};
+    std::string json;
+    const size_t length = streamDeviceDiscoveryPayload(labels, 2, appendTo, &json, &removed);
+    haLwtTopic = lwt;
+    haAttrTopic = attr;
+
+    TEST_ASSERT_EQUAL(length, json.size());
+    TEST_ASSERT_NULL(strstr(json.c_str(), "exp_aft"));
+    JsonDocument doc;
+    TEST_ASSERT_TRUE(deserializeJson(doc, json) == DeserializationError::Ok);
+    TEST_ASSERT_EQUAL_STRING("cellar/LWT", doc["avty_t"].as<const char *>());
+    TEST_ASSERT_EQUAL_STRING("Online", doc["pl_avail"].as<const char *>());
+    TEST_ASSERT_EQUAL_STRING("Offline", doc["pl_not_avail"].as<const char *>());
+    TEST_ASSERT_EQUAL_STRING("cellar/ATTR", doc["stat_t"].as<const char *>());
+
+    // Home Assistant merges each shared option on its own: one set in a component overrides the root's for that
+    // entity, and "avty" next to the root's "avty_t" makes the component invalid
+    const char *ownAvailability[] = {"avty_t", "avty", "avty_tpl", "avty_mode", "pl_avail", "pl_not_avail", "exp_aft"};
+    JsonObject cmps = doc["cmps"].as<JsonObject>();
+    bool sawBinary = false;
+    size_t announced = 0;
+    for (JsonPair cmp : cmps)
+    {
+        JsonObject c = cmp.value().as<JsonObject>();
+        const char *key = cmp.key().c_str();
+        for (const char *option : ownAvailability)
+            TEST_ASSERT_TRUE_MESSAGE(c[option].isNull(), key);
+        if (c["uniq_id"].isNull())
+            continue; // a removed value: its platform only
+        announced++;
+        sawBinary |= c["p"] == "binary_sensor";
+    }
+    TEST_ASSERT_TRUE(sawBinary);
+    TEST_ASSERT_EQUAL(6, announced); // WifiRSSI, FreeMem, Uptime and IP, then the two values
+    TEST_ASSERT_FALSE(cmps["old_value"].isNull());
+}
+
 int main(int, char **)
 {
     UNITY_BEGIN();
     RUN_TEST(test_compact_extra_metadata_preserves_discovery);
     RUN_TEST(test_extra_components_are_removed_when_disabled);
+    RUN_TEST(test_device_payload_gives_availability_once_and_no_expiry);
     return UNITY_END();
 }
