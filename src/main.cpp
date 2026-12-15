@@ -1762,9 +1762,42 @@ void setup()
   mqttSerial.printf(" Last reset: %s%s%s\n", resetReasonName(), restartCause[0] ? ": " : "", restartCause);
 }
 
+#ifdef ARDUINO_M5Stack_ATOM
+#include "statusled.h"
+#define STATUS_LED_PIN 27 // the Atom Lite's RGB LED
+
+// The Atom's status light (statusled.h): it breathes blue when all is well, amber when the broker or the heat pump
+// does not answer, red without a network. Left alone when one of the configured pins is the LED's.
+static void statusLedLoop()
+{
+  static unsigned long last = 0;
+  static StatusLedColor shown = {0, 0, 0};
+  unsigned long now = millis();
+  if (now - last < 40)
+    return;
+  last = now;
+  for (int pin : {(int)config.rxPin, (int)config.txPin, (int)config.thermPin, (int)config.coolPin, (int)config.sg1Pin, (int)config.sg2Pin, (int)config.safetyPin})
+    if (pin == STATUS_LED_PIN)
+      return;
+  bool answers = false;
+  for (size_t i = 0; i < 32 && (uint8_t)registryIDs[i] != 0xFF; i++)
+    answers = answers || registryOk[i];
+  bool brokerWanted = config.mqttServer[0] != 0 && !config.mqttOff;
+  StatusLedState state = statusLedState(netPolicy.online(), brokerWanted, client.connected(), answers);
+  StatusLedColor c = statusLedColor(state, statusLedLevel(now));
+  if (c.r == shown.r && c.g == shown.g && c.b == shown.b)
+    return;
+  shown = c;
+  neopixelWrite(STATUS_LED_PIN, c.r, c.g, c.b);
+}
+#endif
+
 void loop()
 {
   watchdogLoop();
+#ifdef ARDUINO_M5Stack_ATOM
+  statusLedLoop();
+#endif
   LOOP_STAGE("Smart Grid timeout");
   sgTimeoutLoop();
   LOOP_STAGE("network");

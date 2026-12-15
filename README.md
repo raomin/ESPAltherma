@@ -63,7 +63,7 @@ The complete list is the [definitions](definitions) folder: one file per series.
 
 *That's all!*
 
-Supported boards: ESP32 DevKit (and most ESP32 boards), ESP32-C3, ESP32-C6 (experimental), ESP32-S3, M5StickC, M5StickC Plus, M5StickC Plus2, M5StickS3, M5Stack Tough, M5Stack Atom Lite, WT32-ETH01 and Olimex ESP32-PoE.
+Supported boards: ESP32 DevKit (and most ESP32 boards), ESP32-C3, ESP32-C6 (experimental), ESP32-S3, M5StickC, M5StickC Plus, M5StickC Plus2, M5StickS3, M5Stack Tough, M5Stack Atom Lite, WT32-ETH01 and Olimex ESP32-PoE. The Atom Lite has no screen: its light breathes blue when all is well, amber when the broker or the heat pump does not answer, red while the board has no network.
 
 ## Step 1: Installing the firmware
 
