@@ -94,7 +94,7 @@ static size_t streamDiscovery(size_t count,Read read,const char *model,Discovery
     // Hardcoded ESP diagnostic sensors.
     s = makeSensorJson(wifi_rssi, true);
     emit(s.data(), s.size());
-#if defined(ARDUINO_M5Stick_C)
+#if defined(ARDUINO_M5Stick_C) || defined(ARDUINO_M5Stick_S3)
     // Battery voltage: only the M5StickC boards (all three build with ARDUINO_M5Stick_C) publish it. Announced on
     // other boards, Home Assistant logs a template warning at every reading.
     s = "," + makeSensorJson(battery_voltage, true);

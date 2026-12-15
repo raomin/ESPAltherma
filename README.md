@@ -57,13 +57,13 @@ The complete list is the [definitions](definitions) folder: one file per series.
 ## What you need
 
 - A Daikin Altherma or Altherma-based heat pump (ROTEX, HOVAL Belaria...)
-- An ESP32. *I recommend an M5StickC (Plus, Plus2): it has an integrated display, a magnet, fits well next to the board and is properly isolated. But any ESP32 of the list below works.* The ESP8266 is not supported anymore: keep [ESPAltherma 1.x](https://github.com/raomin/ESPAltherma/tree/v1) on it.
+- An ESP32. *I recommend an M5StickC (Plus, Plus2) or an M5StickS3: it has an integrated display, a magnet, fits well next to the board and is properly isolated. But any ESP32 of the list below works.* The ESP8266 is not supported anymore: keep [ESPAltherma 1.x](https://github.com/raomin/ESPAltherma/tree/v1) on it.
 - A 5 pin JST EH 2.5 mm connector (or 4 Dupont wires M-F)
 - A USB data cable (some cables only charge), and Chrome or Edge on a computer. 
 
 *That's all!*
 
-Supported boards: ESP32 DevKit (and most ESP32 boards), ESP32-C3, ESP32-C6 (experimental), ESP32-S3, M5StickC, M5StickC Plus, M5StickC Plus2, M5Stack Tough, M5Stack Atom Lite, WT32-ETH01 and Olimex ESP32-PoE.
+Supported boards: ESP32 DevKit (and most ESP32 boards), ESP32-C3, ESP32-C6 (experimental), ESP32-S3, M5StickC, M5StickC Plus, M5StickC Plus2, M5StickS3, M5Stack Tough, M5Stack Atom Lite, WT32-ETH01 and Olimex ESP32-PoE.
 
 ## Step 1: Installing the firmware
 
@@ -103,6 +103,7 @@ The RX and TX pins of each board:
 | ESP32 DevKit, ESP32-S3 | GPIO 16 | GPIO 17 |
 | ESP32-C3, ESP32-C6 | GPIO 4 | GPIO 5 |
 | M5StickC, M5StickC Plus, M5StickC Plus2 | G36 | G26 |
+| M5StickS3 | G44 (top header) | G43 (top header) |
 | M5Stack Tough | G36 (Port B) | G26 (Port B) |
 | M5Stack Atom Lite | G26 (Grove) | G32 (Grove) |
 | WT32-ETH01 | GPIO 5 (RXD) | GPIO 17 (TXD) |

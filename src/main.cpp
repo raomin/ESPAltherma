@@ -1,4 +1,4 @@
-#if defined(ARDUINO_M5Stick_C_Plus2) || defined(ARDUINO_M5Stick_C_Plus) || defined(ARDUINO_M5Stick_C) || defined(ARDUINO_M5Stack_Tough)
+#if defined(ARDUINO_M5Stick_C_Plus2) || defined(ARDUINO_M5Stick_C_Plus) || defined(ARDUINO_M5Stick_C) || defined(ARDUINO_M5Stack_Tough) || defined(ARDUINO_M5Stick_S3)
 #include <M5Unified.h>
 #else
 #include <Arduino.h>
@@ -85,7 +85,7 @@ void valuesLock() { xSemaphoreTake(valuesMutex, portMAX_DELAY); }
 void valuesUnlock() { xSemaphoreGive(valuesMutex); }
 volatile bool cycleReady = false;
 
-#if defined(ARDUINO_M5Stick_C_Plus2) || defined(ARDUINO_M5Stick_C_Plus) || defined(ARDUINO_M5Stick_C) || defined(ARDUINO_M5Stack_Tough)
+#if defined(ARDUINO_M5Stick_C_Plus2) || defined(ARDUINO_M5Stick_C_Plus) || defined(ARDUINO_M5Stick_C) || defined(ARDUINO_M5Stack_Tough) || defined(ARDUINO_M5Stick_S3)
 #define HAS_M5_SCREEN
 long LCDTimeout = 40000;//Keep screen ON for 40s then turn off. ButtonA will turn it On again.
 #endif
@@ -314,6 +314,11 @@ static void m5Begin()
 {
   auto cfg = M5.config();
   cfg.internal_rtc = false;
+#ifdef ARDUINO_M5Stick_S3
+  // The StickS3's 5 V pins (top header and Grove port) are outputs unless told otherwise: the stick would feed its
+  // own 5 V into the X10A supply it is powered from. As inputs, they take that supply in.
+  cfg.output_power = false;
+#endif
   M5.begin(cfg);
 }
 #endif
@@ -337,7 +342,7 @@ void setupScreen(){
   M5.Lcd.setFont(&Font0);
   M5.Lcd.setTextColor(TFT_GREEN);
 
-#elif defined(ARDUINO_M5Stick_C_Plus2)
+#elif defined(ARDUINO_M5Stick_C_Plus2) || defined(ARDUINO_M5Stick_S3)
   m5Begin();
   M5.Lcd.setRotation(1);
   M5.Lcd.setBrightness(127);

@@ -2,7 +2,7 @@
 #define mqttSerial_h
 #include "Stream.h"
 #include <PubSubClient.h>
-#if defined(ARDUINO_M5Stick_C_Plus2) || defined(ARDUINO_M5Stick_C_Plus) || defined(ARDUINO_M5Stick_C) || defined(ARDUINO_M5Stack_Tough)
+#if defined(ARDUINO_M5Stick_C_Plus2) || defined(ARDUINO_M5Stick_C_Plus) || defined(ARDUINO_M5Stick_C) || defined(ARDUINO_M5Stack_Tough) || defined(ARDUINO_M5Stick_S3)
 #include <M5Unified.h>
 #endif
 #include "config.h"
@@ -88,7 +88,7 @@ void MQTTSerial::drain()
     size_t len;
     while ((len = _ring.pop(chunk, sizeof(chunk))) > 0)
     {
-#if defined(ARDUINO_M5Stick_C) || defined(ARDUINO_M5Stack_Tough)
+#if defined(ARDUINO_M5Stick_C) || defined(ARDUINO_M5Stack_Tough) || defined(ARDUINO_M5Stick_S3)
         // Not while the screen sleeps: the log was drawn on it all the same, at every query of the heat pump, for
         // nobody to see. That is display traffic next to the serial port's pins on the small boards (#732).
         if (!display_sleeping)

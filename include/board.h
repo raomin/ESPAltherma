@@ -8,7 +8,9 @@
 #error "ESPAltherma 2 runs on the ESP32 family. For the ESP8266, use ESPAltherma 1.x (main branch)."
 #endif
 
-#if defined(ARDUINO_M5Stick_C_Plus2)
+#if defined(ARDUINO_M5Stick_S3)
+#define BOARD_NAME "m5sticks3"
+#elif defined(ARDUINO_M5Stick_C_Plus2)
 #define BOARD_NAME "m5stickcplus2"
 #elif defined(ARDUINO_M5Stick_C_Plus)
 #define BOARD_NAME "m5stickcplus"
@@ -32,7 +34,10 @@
 #define BOARD_NAME "esp32"
 #endif
 
-#if defined(ARDUINO_M5Stick_C_Plus2) || defined(ARDUINO_M5Stick_C_Plus) || defined(ARDUINO_M5Stick_C) || defined(ARDUINO_M5Stack_Tough)
+#if defined(ARDUINO_M5Stick_S3)
+#define BOARD_DEFAULT_RX_PIN 44 // G44 and G43 of the top header (Hat2-Bus), as ESPAltherma 1.x used them
+#define BOARD_DEFAULT_TX_PIN 43
+#elif defined(ARDUINO_M5Stick_C_Plus2) || defined(ARDUINO_M5Stick_C_Plus) || defined(ARDUINO_M5Stick_C) || defined(ARDUINO_M5Stack_Tough)
 #define BOARD_DEFAULT_RX_PIN 36 // Pin connected to the TX pin of X10A
 #define BOARD_DEFAULT_TX_PIN 26 // Pin connected to the RX pin of X10A
 #elif defined(ARDUINO_WT32_ETH01)
@@ -55,7 +60,8 @@
 
 // The C3/S3 web flasher builds use the chip's USB port as Serial (ARDUINO_USB_CDC_ON_BOOT). Boards with a
 // USB-UART bridge talk on UART0 instead: the log and Improv use both, so one firmware fits both kinds.
-#if ARDUINO_USB_CDC_ON_BOOT && (defined(CONFIG_IDF_TARGET_ESP32C3) || defined(CONFIG_IDF_TARGET_ESP32C6) || defined(CONFIG_IDF_TARGET_ESP32S3))
+// Not on the M5StickS3: it has no USB-UART bridge, and UART0's pins (G43, G44) are the ones X10A is wired to.
+#if ARDUINO_USB_CDC_ON_BOOT && !defined(ARDUINO_M5Stick_S3) && (defined(CONFIG_IDF_TARGET_ESP32C3) || defined(CONFIG_IDF_TARGET_ESP32C6) || defined(CONFIG_IDF_TARGET_ESP32S3))
 #define SECOND_CONSOLE Serial0
 #endif
 

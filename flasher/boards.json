@@ -13,6 +13,8 @@
    "note": "With screen, fits next to the board"},
   {"id": "m5stickcplus2", "name": "M5StickC Plus2", "chip": "ESP32", "env": "web-m5stickcplus2", "rx": 36, "tx": 26,
    "note": "With screen, fits next to the board"},
+  {"id": "m5sticks3", "name": "M5StickS3", "chip": "ESP32-S3", "env": "web-m5sticks3", "rx": 44, "tx": 43,
+   "note": "With screen. X10A on G44 / G43 of the top header"},
   {"id": "m5stack-tough", "name": "M5Stack Tough", "chip": "ESP32", "env": "web-m5stack-tough", "rx": 36, "tx": 26,
    "note": "Rugged, touch screen (Port B)"},
   {"id": "m5stack-atom", "name": "M5Stack Atom Lite", "chip": "ESP32", "env": "web-m5stack-atom", "rx": 26, "tx": 32,

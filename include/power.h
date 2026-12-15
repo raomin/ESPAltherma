@@ -24,7 +24,7 @@ const char *resetReasonName()
   }
 }
 
-#if defined(ARDUINO_M5Stick_C_Plus2) || defined(ARDUINO_M5Stick_C_Plus) || defined(ARDUINO_M5Stick_C) || defined(ARDUINO_M5Stack_Tough)
+#if defined(ARDUINO_M5Stick_C_Plus2) || defined(ARDUINO_M5Stick_C_Plus) || defined(ARDUINO_M5Stick_C) || defined(ARDUINO_M5Stack_Tough) || defined(ARDUINO_M5Stick_S3)
 #define HAS_POWER_MONITOR
 // The X10A 5V reaches the board through a long thin cable and sits anywhere between 4.3 and 4.9 V, moving with
 // every WiFi burst: only a real sag is worth an event, and only once it lasts. One event when the supply has been
@@ -57,6 +57,7 @@ void samplePower()
   if (last != 0 && millis() - last < 5000)
     return;
   last = millis();
+#ifndef ARDUINO_M5Stick_S3 // the S3 boards' library has no AXP192
   if (M5.Power.getType() == m5::Power_Class::pmic_axp192)
   {
     // Two inputs: the 5V pin (ACIN, eg. from the X10A) and USB (VBUS). The board runs on the higher one.
@@ -68,6 +69,7 @@ void samplePower()
     power.source = pin ? "5V pin" : "USB";
   }
   else
+#endif
   {
     power.vbus = M5.Power.getVBUSVoltage();
     power.source = "USB";

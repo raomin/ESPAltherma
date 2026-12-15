@@ -266,7 +266,7 @@ void sendValues()
   if (jsonbuff == nullptr)
     return; // no message for this poll (mqttValuesBegin)
   mqttSerial.printf("Sending values in MQTT.\n");
-#ifdef ARDUINO_M5Stick_C_Plus2
+#if defined(ARDUINO_M5Stick_C_Plus2) || defined(ARDUINO_M5Stick_S3)
   //Add Power values
   // getBatteryVoltage returns battery voltage [mV] as an int16_t
   float batteryVoltage = (float) M5.Power.getBatteryVoltage() / 1000; // convert to V as a float

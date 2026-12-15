@@ -17,6 +17,7 @@ Use the environment of your board:
 | ESP32-C6 | `web-esp32c6` |
 | ESP32-S3 | `web-esp32s3` |
 | M5StickC / M5StickC Plus / M5StickC Plus2 | `web-m5stickc` / `web-m5stickcplus` / `web-m5stickcplus2` |
+| M5StickS3 | `web-m5sticks3` |
 | M5Stack Tough | `web-m5stack-tough` |
 | M5Stack Atom Lite | `web-m5stack-atom` |
 | WT32-ETH01 / Olimex ESP32-PoE | `web-wt32-eth01` / `web-esp32-poe` |
