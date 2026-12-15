@@ -33,12 +33,16 @@ h2 .n{display:inline-grid;place-items:center;width:30px;height:30px;border-radiu
 .card{background:var(--card);border-radius:var(--r);box-shadow:var(--shadow);padding:22px 24px;margin-bottom:16px}
 .card>p{margin:10px 0 0}
 .boards{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px}
-.board{display:flex;flex-direction:column;align-items:flex-start;border:0;border-radius:14px;padding:12px 14px;cursor:pointer;background:var(--soft);text-align:left;font:inherit;color:inherit}
+.board{display:flex;flex-direction:column;border-radius:14px;background:var(--soft)}
+.board button{flex:1;display:flex;gap:11px;align-items:flex-start;border:0;border-radius:14px;padding:12px 14px;cursor:pointer;background:none;text-align:left;font:inherit;color:inherit}
+.board img{flex:none;width:52px;height:52px;border-radius:10px;background:#fff}
 .board b{display:block;font-weight:600}
-.board span{font-size:13px;line-height:1.4;margin-top:3px;color:var(--ink2)}
+.board .txt span{display:block;font-size:13px;line-height:1.4;margin-top:3px;color:var(--ink2)}
+.board a{align-self:flex-start;margin:-4px 14px 11px 77px;font-size:13px}
 .board:hover{box-shadow:inset 0 0 0 1.5px var(--line)}
 .board.on{background:var(--ink);color:var(--card)}
-.board.on span{color:inherit;opacity:.75}
+.board.on .txt span{color:inherit;opacity:.75}
+.board.on a{color:inherit}
 .muted{color:var(--ink2);font-size:14px}
 .note{display:flex;gap:10px;align-items:center;padding:12px 16px;border-radius:16px;background:var(--note-bg);color:var(--note);font-size:14.5px}
 svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
@@ -176,12 +180,24 @@ function renderBoards() {
   const list = document.getElementById('boards');
   list.replaceChildren();
   boards.forEach((b, i) => {
-    const el = document.createElement('button');
+    const el = document.createElement('div');
     el.className = 'board';
-    el.innerHTML = '<b translate="no"></b><span></span>';
+    el.innerHTML = '<button type="button"><span class="txt"><b translate="no"></b><span></span></span></button>';
+    const btn = el.querySelector('button');
+    if (b.img) { // a picture of the board, for the ones that look like nothing else
+      const im = document.createElement('img');
+      im.src = b.img; im.alt = ''; im.width = im.height = 52; im.loading = 'lazy';
+      btn.prepend(im);
+    }
     el.querySelector('b').textContent = b.name;
-    el.querySelector('span').textContent = t(b.note);
-    el.onclick = () => select(i);
+    el.querySelector('.txt span').textContent = t(b.note);
+    btn.onclick = () => select(i);
+    if (b.link) {
+      const a = document.createElement('a');
+      a.href = b.link; a.target = '_blank'; a.rel = 'noopener';
+      a.textContent = t('Product page');
+      el.append(a);
+    }
     list.append(el);
   });
   if (boards.length) select(current);

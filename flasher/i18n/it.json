@@ -34,6 +34,7 @@
  "With screen. X10A on G44 / G43 of the top header": "Con display. X10A su G44 / G43 del connettore superiore",
  "Rugged, touch screen (Port B)": "Robusto, schermo touch (Port B)",
  "Tiny, no screen. X10A on the Grove port": "Minuscolo, senza schermo. X10A sul connettore Grove",
+ "Product page": "Pagina del prodotto",
  "Wired Ethernet, experimental. Flash it through a USB-serial adapter (IO0 to GND while powering up)": "Ethernet cablata, sperimentale. Da flashare con un adattatore USB-seriale (IO0 a GND all'accensione)",
  "Wired Ethernet / PoE, experimental. X10A on the UEXT connector": "Ethernet cablata / PoE, sperimentale. X10A sul connettore UEXT"
 }
