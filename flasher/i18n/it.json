@@ -31,6 +31,7 @@
  "ESP32-C6 DevKitC-1 and similar, experimental": "ESP32-C6 DevKitC-1 e simili, sperimentale",
  "ESP32-S3 DevKit and modules": "ESP32-S3 DevKit e moduli",
  "With screen, fits next to the board": "Con display, si sistema accanto alla scheda",
+ "With screen. X10A on G44 / G43 of the top header": "Con display. X10A su G44 / G43 del connettore superiore",
  "Rugged, touch screen (Port B)": "Robusto, schermo touch (Port B)",
  "Tiny, no screen. X10A on the Grove port": "Minuscolo, senza schermo. X10A sul connettore Grove",
  "Wired Ethernet, experimental. Flash it through a USB-serial adapter (IO0 to GND while powering up)": "Ethernet cablata, sperimentale. Da flashare con un adattatore USB-seriale (IO0 a GND all'accensione)",
