@@ -35,6 +35,7 @@
  "Rugged, touch screen (Port B)": "Robuste, écran tactile (Port B)",
  "Tiny, no screen. X10A on the Grove port": "Minuscule, sans écran. X10A sur le connecteur Grove",
  "Product page": "Page du produit",
+ "Not tested": "Non testé",
  "Wired Ethernet, experimental. Flash it through a USB-serial adapter (IO0 to GND while powering up)": "Ethernet filaire, expérimental. À flasher avec un adaptateur USB-série (IO0 à la masse à la mise sous tension)",
  "Wired Ethernet / PoE, experimental. X10A on the UEXT connector": "Ethernet filaire / PoE, expérimental. X10A sur le connecteur UEXT"
 }
