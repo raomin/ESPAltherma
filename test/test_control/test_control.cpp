@@ -2019,6 +2019,50 @@ void test_the_unit_energy_meter_is_read_where_mapped()
     TEST_ASSERT_FALSE(u.known);
 }
 
+// The disinfection of the tank on 20002203, read with the meter: running is bit 3 of RAM 0x2DF8, not completed bit 4
+// of 0x2E06, each on its own; the other bits of those bytes and the image's on/off byte (memory 77) do not count.
+// Nowhere else: no other software is mapped for it yet.
+void test_the_disinfection_is_read_with_the_meter_on_20002203()
+{
+    unit.board(FakeUnit::profileFor("20002203"));
+    unit.setU32(0x08E6, 18720);
+    unit.ram[0x2DF8] = 0xF7; // every bit but the running one
+    unit.ram[0x2E06] = 0xEF; // every bit but the not completed one
+    unit.memory[77] = 156;   // the image's bit 7 set: it does not count
+    MeterReader m;
+    m.exchange = fakeExchange;
+    m.tick(1000);
+    TEST_ASSERT_EQUAL(CONTROL_READY, m.status);
+    TEST_ASSERT_TRUE(m.disinfectionMapped());
+    TEST_ASSERT_EQUAL(0, m.disinfectionRunning);
+    TEST_ASSERT_EQUAL(0, m.disinfectionNotCompleted);
+    unit.ram[0x2DF8] = 0x08; // running
+    m.tick(61000);
+    TEST_ASSERT_EQUAL(1, m.disinfectionRunning);
+    TEST_ASSERT_EQUAL(0, m.disinfectionNotCompleted);
+    unit.ram[0x2DF8] = 0x00; // stopped before its end
+    unit.ram[0x2E06] = 0x10;
+    m.tick(122000);
+    TEST_ASSERT_EQUAL(0, m.disinfectionRunning);
+    TEST_ASSERT_EQUAL(1, m.disinfectionNotCompleted);
+    unit.answer = false;
+    m.tick(183000);
+    TEST_ASSERT_EQUAL(-1, m.disinfectionRunning);
+    TEST_ASSERT_EQUAL(-1, m.disinfectionNotCompleted);
+    TEST_ASSERT_EQUAL(0, unit.ramWrites + unit.memoryWrites);
+    unit.reset(); // 18002904: a meter, but no disinfection mapped there
+    unit.setU32(0x08C2, 18720);
+    unit.ram[0x2DF8] = 0xFF;
+    unit.ram[0x2E06] = 0xFF;
+    MeterReader o;
+    o.exchange = fakeExchange;
+    o.tick(1000);
+    TEST_ASSERT_EQUAL(CONTROL_READY, o.status);
+    TEST_ASSERT_FALSE(o.disinfectionMapped());
+    TEST_ASSERT_EQUAL(-1, o.disinfectionRunning);
+    TEST_ASSERT_EQUAL(-1, o.disinfectionNotCompleted);
+}
+
 // The unit's model name: the first bytes of the hydro board's memory up to a 0, read with the meter's
 // identification on any board (a meter mapped or not); kept only when it looks like a name, given up after a few
 // tries. Nothing written.
@@ -2478,6 +2522,7 @@ int main(int, char **)
     RUN_TEST(test_a_board_without_the_L_command_is_identified_by_registry_0x60);
     RUN_TEST(test_the_unit_energy_meter_is_read_where_mapped);
     RUN_TEST(test_the_unit_model_name_is_read_from_the_memory);
+    RUN_TEST(test_the_disinfection_is_read_with_the_meter_on_20002203);
     RUN_TEST(test_every_mapped_software_reads_its_meter_and_counters);
     RUN_TEST(test_the_unit_counters_are_read_with_the_meter);
     RUN_TEST(test_the_hybrid_reads_the_water_pressure_of_its_boiler);
