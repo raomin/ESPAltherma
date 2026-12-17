@@ -97,7 +97,7 @@ def catalog_names(host, answers):
     """{language: {label: name}}: the names of the model's values in the languages of the page."""
     model = (answers.get("/api/status") or {}).get("hp", {}).get("model", "")
     names = {}
-    for lang in ("fr", "de", "it", "es", "nl"):
+    for lang in ("fr", "de", "it", "es", "nl", "lt"):
         try:
             rows = get(host, "/api/catalog?model=%s&lang=%s" % (urllib.parse.quote(model), lang))
             names[lang] = {row["l"]: row["n"] for row in rows if row.get("n")}
