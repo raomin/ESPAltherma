@@ -1387,7 +1387,21 @@ static void heartbeatLoop()
 
 // Once a day, reads the manifest of this board on the ESPAltherma site and notes whether a newer build exists: the
 // home page says so and Home Assistant gets it through the update entity (publishUpdateEntity). Nothing is
-// downloaded. First 3 minutes after boot, again an hour after a failed attempt. Main loop only.
+// downloaded. First 3 minutes after boot; after a failed attempt an hour later, then six, then once a day
+// (updateRetryDelay), and the first failure goes to the event history. Main loop only.
+static unsigned updateCheckFailures = 0; // in a row
+
+static void updateCheckFailed(int code)
+{
+  mqttSerial.printf("Update check: HTTP %d\n", code);
+  if (++updateCheckFailures != 1)
+    return; // the following ones are not listed: one line tells, a line an hour would fill the history
+  if (code > 0)
+    eventAddf("Update check failed: the site answered HTTP %d", code);
+  else
+    eventAddf("Update check failed: no connection to the site (%d)", code);
+}
+
 static void updateCheckLoop()
 {
   static unsigned long lastAttempt = 0;
@@ -1395,7 +1409,8 @@ static void updateCheckLoop()
   if (!config.updateCheck || !netOnline() || surveyInProgress)
     return;
   unsigned long now = millis();
-  if (!attempted ? now < UPDATE_CHECK_FIRST_MS : now - lastAttempt < (fwUpdate.checked ? UPDATE_CHECK_EVERY_MS : UPDATE_CHECK_RETRY_MS))
+  unsigned long every = updateCheckFailures ? updateRetryDelay(updateCheckFailures) : fwUpdate.checked ? UPDATE_CHECK_EVERY_MS : UPDATE_CHECK_RETRY_MS;
+  if (!attempted ? now < UPDATE_CHECK_FIRST_MS : now - lastAttempt < every)
     return;
   attempted = true;
   lastAttempt = now;
@@ -1408,7 +1423,10 @@ static void updateCheckLoop()
   HTTPClient http;
   http.setTimeout(8000);
   if (!http.begin(tls, UPDATE_SITE "manifest-" BOARD_NAME ".json"))
+  {
+    updateCheckFailed(0);
     return;
+  }
   int code = http.GET();
   if (code == 200)
   {
@@ -1425,6 +1443,7 @@ static void updateCheckLoop()
         http.end();
         return;
       }
+      updateCheckFailures = 0;
       bool available = updateNewer(latest, build, ESPALTHERMA_VERSION, ESPALTHERMA_BUILD_TIME);
       if (!fwUpdate.checked || available != fwUpdate.available || strcmp(latest, fwUpdate.latest) != 0)
         fwUpdate.dirty = true; // Home Assistant hears of it
@@ -1437,7 +1456,7 @@ static void updateCheckLoop()
     }
   }
   else
-    mqttSerial.printf("Update check: HTTP %d\n", code);
+    updateCheckFailed(code);
   http.end();
 }
 
