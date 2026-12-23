@@ -1723,16 +1723,20 @@ struct MeterReader : X10aClient
 
   bool counterMapped(size_t i) const { return profile != nullptr && unitCounterAddress(profile->counters, i) != 0; }
 
-  // A lifetime count read lower than one already seen (a glitch) keeps the higher one
+  // A lifetime count read lower than one already seen (a glitch) keeps the higher one. A counter stays known
+  // while it is read again, and is unknown only once that read has failed: it was marked unknown first, and a
+  // status built on another task during the read published null for it, about once a minute (#732).
   void readCounters()
   {
     for (size_t i = 0; i < UNIT_COUNTER_COUNT; i++)
     {
       uint8_t b[16];
       uint32_t v;
-      counterKnown[i] = false;
       if (!counterMapped(i) || !readRam(unitCounterAddress(profile->counters, i), b) || !unitCounterDecode(UNIT_COUNTER_DEFS[i].kind, b, v))
+      {
+        counterKnown[i] = false;
         continue;
+      }
       if (v >= counter[i])
         counter[i] = v;
       counterKnown[i] = true;

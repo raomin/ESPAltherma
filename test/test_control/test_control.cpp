@@ -2179,6 +2179,40 @@ void test_a_new_hold_is_published()
     TEST_ASSERT_TRUE(c.changed);
 }
 
+// A counter keeps its value while it is read again: it was marked unknown before each read, and a status built
+// on another task meanwhile published null for it (#732). Still unknown once a read has failed.
+static MeterReader *watched = nullptr;
+static bool knownDuringRead = true;
+static size_t watchingExchange(const uint8_t *frame, size_t len, uint8_t *reply, size_t maxLen, unsigned long)
+{
+    if (watched != nullptr && len == 5 && frame[1] == 0x52 && !watched->counterKnown[0])
+        knownDuringRead = false;
+    return unit.exchange(frame, len, reply, maxLen);
+}
+
+void test_a_counter_stays_known_while_it_is_read_again()
+{
+    const ControlProfile &p = FakeUnit::profileFor("18002904");
+    unit.setU32(p.ramHeatKwh, 79084); // a meter that has loaded its count: the counters are read with it
+    unit.setU32(p.counters.hoursHeating, 3240);
+    MeterReader m;
+    m.exchange = fakeExchange;
+    m.tick(1000);
+    TEST_ASSERT_TRUE(m.counterKnown[0]);
+    watched = &m;
+    knownDuringRead = true;
+    m.exchange = watchingExchange;
+    unit.setU32(p.counters.hoursHeating, 3241);
+    m.tick(62000);
+    watched = nullptr;
+    TEST_ASSERT_TRUE(knownDuringRead);
+    TEST_ASSERT_EQUAL_UINT32(3241, m.counter[0]);
+    m.exchange = fakeExchange;
+    unit.answer = false;
+    m.tick(123000);
+    TEST_ASSERT_FALSE(m.counterKnown[0]);
+}
+
 // The unit's own energy meter where the profile knows its address: a 32-bit count read once a minute, unknown
 // after a failed read until the next one, not offered on the boards without the address. Nothing written.
 void test_the_unit_energy_meter_is_read_where_mapped()
@@ -2677,6 +2711,7 @@ int main(int, char **)
     RUN_TEST(test_a_board_deaf_after_the_software_command_is_asked_again_after_a_pause);
     RUN_TEST(test_a_known_board_without_the_L_command_is_not_sent_it_again);
     RUN_TEST(test_a_new_hold_is_published);
+    RUN_TEST(test_a_counter_stays_known_while_it_is_read_again);
     RUN_TEST(test_the_unit_energy_meter_is_read_where_mapped);
     RUN_TEST(test_the_unit_model_name_is_read_from_the_memory);
     RUN_TEST(test_every_mapped_software_reads_its_meter_and_counters);
