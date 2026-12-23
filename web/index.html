@@ -687,6 +687,7 @@ function renderTiles() {
   tiles.push(tile('globe', t('Address'), online(s) ? (s.net ? s.net.ip : w.ip) : '—', s.hostname + '.local'));
   tiles.push(tile('home', 'Home Assistant', m.connected ? t('Connected') : m.configured ? t('Offline') : m.off ? t('Off') : t('Not set up'), m.configured ? t('via {server}', {server: m.server}) : m.off ? t('on its own, no broker · Setup, step 2') : t('Setup, step 2')));
   if (pw && pw.vbus != null) tiles.push(tile('power', t('Power'), pw.vbus.toFixed(2) + ' V', t(pw.source) + (pw.battery != null ? ' · ' + t('battery {n} %', {n: pw.battery_level}) : '') + (pw.vbus < 4.5 ? ' · ' + t('low, on battery') : '')));
+  else if (pw && pw.battery != null) tiles.push(tile('power', t('Power'), pw.battery.toFixed(2) + ' V', t('battery {n} %', {n: pw.battery_level})));
   const togs = [];
   const tog = (on, text) => el('div', {class: 'tog' + (on ? ' on' : '')}, el('i'), text);
   if (r.safety != null) togs.push(tog(r.safety, r.safety ? t('Safety: heat pump stopped') : t('Safety off')));

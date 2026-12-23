@@ -73,6 +73,13 @@ void samplePower()
   {
     power.vbus = M5.Power.getVBUSVoltage();
     power.source = "USB";
+#ifdef ARDUINO_M5Stick_S3
+    // The StickS3 measures its USB input only: fed by the 5 V of its header (the X10A), it reads 0 there, and the
+    // page said "0.00 V, USB, low, on battery" on a board that was neither (#732). Under 1 V the supply is not the
+    // USB and its voltage is not known: no supply reading then, the battery's alone.
+    if (power.vbus < 1000)
+      power.vbus = -1;
+#endif
   }
   power.battery = M5.Power.getBatteryVoltage();
   power.batteryCurrent = M5.Power.getBatteryCurrent();
