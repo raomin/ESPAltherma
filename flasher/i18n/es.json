@@ -15,6 +15,7 @@
  "Board": "Placa",
  "(can power the board)": "(puede alimentar la placa)",
  "(always connect it, even when powered by USB)": "(conéctalo siempre, incluso con alimentación USB)",
+ "The X10A port works at 5 V and the ESP32 at 3.3 V. In practice the boards run without a converter; with a level shifter on the heat pump's TX line you are on the safe side.": "El puerto X10A trabaja a 5 V y el ESP32 a 3,3 V. En la práctica las placas funcionan sin convertidor; con un convertidor de nivel en la línea TX de la bomba de calor vas sobre seguro.",
  "The pins can be changed later in the web interface (Settings). ROTEX units with an 8-pin X10A: see the <a href=\"https://github.com/raomin/ESPAltherma#8-pin-x10a-connection\">wiring guide</a>.": "Los pines se pueden cambiar después en la interfaz web (Ajustes). Unidades ROTEX con X10A de 8 pines: consulta la <a href=\"https://github.com/raomin/ESPAltherma#8-pin-x10a-connection\">guía de cableado</a>.",
  "Finish in the web interface": "Termina en la interfaz web",
  "Open <a href=\"http://espaltherma.local\">http://espaltherma.local</a> (or the address shown by the installer).": "Abre <a href=\"http://espaltherma.local\">http://espaltherma.local</a> (o la dirección que muestra el instalador).",
