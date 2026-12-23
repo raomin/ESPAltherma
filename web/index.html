@@ -517,7 +517,7 @@ for (const l in I18N_PACKED.v || {}) {
   const d = I18N[l] = {};
   I18N_PACKED.v[l].forEach((s, i) => { if (s) d[I18N_PACKED.k[i]] = s; });
 }
-const LANGS = {en: 'English', fr: 'Français', de: 'Deutsch', it: 'Italiano', es: 'Español', nl: 'Nederlands'};
+const LANGS = {en: 'English', fr: 'Français', de: 'Deutsch', it: 'Italiano', es: 'Español', nl: 'Nederlands', lt: 'Lietuvių'};
 const norm = s => s.replace(/\s+/g, ' ').trim();
 let lang = 'en';
 function t(s, p) {

@@ -6,7 +6,7 @@ webui_mock.py (local test).
 import json
 import os
 
-LANGUAGES = ["fr", "de", "it", "es", "nl"]  # English is the source text
+LANGUAGES = ["fr", "de", "it", "es", "nl", "lt"]  # English is the source text
 PLACEHOLDER = "/*I18N*/{}"
 
 

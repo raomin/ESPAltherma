@@ -34,7 +34,7 @@ And in Home Assistant, with the [ESPAltherma card](https://github.com/raomin/esp
 
 - **Installs from the browser**: no software to install, no file to edit, nothing to compile.
 - **Detects your heat pump** and reads its recommended values out of the box ([how it works](doc/how-it-works.md)).
-- **A web interface**: the live drawing, a setup wizard, the choice of values, diagnostics and updates. In English, French, German, Italian and Spanish.
+- **A web interface**: the live drawing, a setup wizard, the choice of values, diagnostics and updates. In English, French, German, Italian, Spanish, Dutch and Lithuanian.
 - **Home Assistant** finds it by itself (MQTT discovery), with the sensor names in your language. Any other MQTT consumer works too.
 - **Controls** the heat pump as well: on/off through a relay, the Smart Grid inputs (relays too), and, on supported units, the hot water and leaving water targets.
 
