@@ -490,6 +490,13 @@ void layoutFeedSurvey()
   layoutCheck();
 }
 
+// The wait between two questions of an identification (control.h), on the heat pump task: the serial line is free
+// meanwhile
+static void x10aPause(unsigned long ms)
+{
+  delay(ms);
+}
+
 // The X10A commands sent outside the controls (the survey's two reads, the memory reads of the diagnostics): the
 // controls' client (control.h), so that a frame and the check of its reply are written in one place
 static X10aClient &x10aLink()
@@ -1160,6 +1167,7 @@ static void controlTick(CurveControl &c, bool enabled, const char *what)
   }
   if (c.exchange == nullptr)
     c.exchange = x10aExchange;
+  c.pause = x10aPause;
   c.setRamOnly(config.ctlRamOnly, millis()); // the MQTT attributes say it, and the range follows
   c.holdTimeoutMs = (unsigned long)config.ctlHoldMinutes * 60000UL;
   ControlStatus before = c.status;
@@ -1256,6 +1264,7 @@ static void limitTick()
   }
   if (c.exchange == nullptr)
     c.exchange = x10aExchange;
+  c.pause = x10aPause;
   ControlStatus before = c.status;
   c.tick(millis());
   if (c.status != before)
@@ -1314,6 +1323,7 @@ static void meterTick()
     return;
   if (m.exchange == nullptr)
     m.exchange = x10aExchange;
+  m.pause = x10aPause;
   ControlStatus before = m.status;
   bool hadModel = m.model[0] != 0;
   m.tick(millis());

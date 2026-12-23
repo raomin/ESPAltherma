@@ -22,6 +22,11 @@ struct FakeUnit
     int loseCount = 2;     // two by default: the second try of the same write is lost as well
     int loseReplies = 0;   // this many exchanges of any kind get no answer
     int ramWrites = 0, memoryWrites = 0, badWrites = 0;
+    bool silentL = false;       // a board without the 'L' command that says nothing to it (the others refuse it)
+    unsigned long deafFor = 0;  // and answers nothing else for this long afterwards
+    unsigned long deafLeft = 0; // what is left of it: only a pause brings it down
+    unsigned long paused = 0;   // the pauses asked for, in ms
+    int softwareCommands = 0, registryReads = 0;
 
     void reset()
     {
@@ -36,6 +41,9 @@ struct FakeUnit
         loseCount = 2;
         loseReplies = 0;
         ramWrites = memoryWrites = badWrites = 0;
+        silentL = false;
+        deafFor = deafLeft = paused = 0;
+        softwareCommands = registryReads = 0;
         // hot water: weather-dependent tank mode, curve 52 (low outdoor temperature) to 48 (high),
         // limits 35+21 / 45+11 -> 45..55, effective 48 capped by a ceiling of 51
         memory[278] = 0x01;
@@ -158,6 +166,17 @@ struct FakeUnit
         uint8_t cmd = frame[1];
         const uint8_t *data = frame + 2;
         size_t n = len - 3, out = 0;
+        if (cmd == 0x4C)
+            softwareCommands++;
+        if (cmd == 0x40)
+            registryReads++;
+        if (cmd == 0x4C && !hasL && silentL)
+        {
+            deafLeft = deafFor;
+            return 0;
+        }
+        if (deafLeft > 0)
+            return 0;
         reply[out++] = cmd;
         if (cmd == 0x4C && n == 0 && hasL)
         {
@@ -220,6 +239,12 @@ static FakeUnit unit;
 static size_t fakeExchange(const uint8_t *frame, size_t len, uint8_t *reply, size_t maxLen, unsigned long)
 {
     return unit.exchange(frame, len, reply, maxLen);
+}
+
+static void fakePause(unsigned long ms)
+{
+    unit.paused += ms;
+    unit.deafLeft = ms >= unit.deafLeft ? 0 : unit.deafLeft - ms;
 }
 
 static CurveControl fresh(ControlKind kind = CONTROL_DHW)
@@ -2062,6 +2087,81 @@ void test_software_66F2_from_its_owners_dump()
     TEST_ASSERT_EQUAL(2, unit.ramWrites); // the two curve words of the held target, nothing else
 }
 
+// A board without the 'L' command that says nothing to it, and nothing to what comes right behind (an owner's
+// unit read through its bi-zone module, #604): registry 0x60 is asked after a pause, and a second time after a
+// longer one when the first was not enough.
+void test_a_board_deaf_after_the_software_command_is_asked_again_after_a_pause()
+{
+    unit.board(FakeUnit::profileFor("76F2"));
+    unit.silentL = true;
+    unit.deafFor = CONTROL_ID_PAUSE_MS;
+    CurveControl c = fresh();
+    TEST_ASSERT_FALSE(c.identify(1000)); // without a way to wait, as before: no answer
+    TEST_ASSERT_EQUAL(CONTROL_NO_ANSWER, c.status);
+    TEST_ASSERT_EQUAL(0, c.idCommandBytes);
+    TEST_ASSERT_EQUAL(0, c.idRegistryBytes);
+
+    unit.deafLeft = 0;
+    CurveControl d = fresh();
+    d.pause = fakePause;
+    TEST_ASSERT_TRUE(d.identify(1000));
+    TEST_ASSERT_EQUAL_STRING("76F2", d.softwareId);
+    TEST_ASSERT_EQUAL(CONTROL_ID_PAUSE_MS, unit.paused);
+
+    // a board that needs longer: the second question finds it
+    unit.paused = 0;
+    unit.deafFor = CONTROL_ID_PAUSE_MS + CONTROL_ID_RETRY_PAUSE_MS;
+    CurveControl e = fresh();
+    e.pause = fakePause;
+    TEST_ASSERT_TRUE(e.identify(1000));
+    TEST_ASSERT_EQUAL_STRING("76F2", e.softwareId);
+    TEST_ASSERT_EQUAL(CONTROL_ID_PAUSE_MS + CONTROL_ID_RETRY_PAUSE_MS, unit.paused);
+
+    // and one that stays silent: two questions, then no answer, with what came back kept for the event
+    unit.paused = 0;
+    unit.deafFor = 60000;
+    int before = unit.registryReads;
+    CurveControl f = fresh();
+    f.pause = fakePause;
+    TEST_ASSERT_FALSE(f.identify(1000));
+    TEST_ASSERT_EQUAL(CONTROL_NO_ANSWER, f.status);
+    TEST_ASSERT_EQUAL(2, unit.registryReads - before);
+    TEST_ASSERT_EQUAL(0, f.idRegistryBytes);
+    TEST_ASSERT_EQUAL(0, unit.ramWrites + unit.memoryWrites);
+}
+
+// Once the word of a known software came from registry 0x60, the board is asked that registry first and the
+// command it does not know is not sent again. A word that is no software known here does not earn that: a newer
+// unit whose first replies were lost gives one too, and is asked the command at the next identification.
+void test_a_known_board_without_the_L_command_is_not_sent_it_again()
+{
+    unit.board(FakeUnit::profileFor("76F2"));
+    unit.silentL = true;
+    unit.deafFor = CONTROL_ID_PAUSE_MS;
+    CurveControl c = fresh();
+    c.pause = fakePause;
+    TEST_ASSERT_TRUE(c.identify(1000));
+    int commands = unit.softwareCommands;
+    unit.paused = 0;
+    TEST_ASSERT_TRUE(c.identify(1000 + CONTROL_CHECK_INTERVAL_MS));
+    TEST_ASSERT_EQUAL(commands, unit.softwareCommands);
+    TEST_ASSERT_EQUAL(0, unit.paused);
+    TEST_ASSERT_EQUAL_STRING("76F2", c.softwareId);
+
+    // a unit with the command, whose reply was lost at the first identification: registry 0x60 answered with a word
+    // that is no software of the older boards
+    unit.reset();
+    unit.reg60[15] = 0x45;
+    unit.reg60[14] = 0x62;
+    unit.loseReplies = 2; // the command and its second try
+    CurveControl n = fresh();
+    n.pause = fakePause;
+    TEST_ASSERT_FALSE(n.identify(1000));
+    TEST_ASSERT_EQUAL_STRING("4562", n.softwareId);
+    TEST_ASSERT_TRUE(n.identify(31000));
+    TEST_ASSERT_EQUAL_STRING("18002904", n.softwareId);
+}
+
 // The unit's own energy meter where the profile knows its address: a 32-bit count read once a minute, unknown
 // after a failed read until the next one, not offered on the boards without the address. Nothing written.
 void test_the_unit_energy_meter_is_read_where_mapped()
@@ -2557,6 +2657,8 @@ int main(int, char **)
     RUN_TEST(test_power_limit_on_every_mapped_board);
     RUN_TEST(test_a_board_without_the_L_command_is_identified_by_registry_0x60);
     RUN_TEST(test_software_66F2_from_its_owners_dump);
+    RUN_TEST(test_a_board_deaf_after_the_software_command_is_asked_again_after_a_pause);
+    RUN_TEST(test_a_known_board_without_the_L_command_is_not_sent_it_again);
     RUN_TEST(test_the_unit_energy_meter_is_read_where_mapped);
     RUN_TEST(test_the_unit_model_name_is_read_from_the_memory);
     RUN_TEST(test_every_mapped_software_reads_its_meter_and_counters);

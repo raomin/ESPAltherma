@@ -40,6 +40,8 @@
                                             // power-up) is tried again this soon, then twice as long each time
 #define CONTROL_READ_INTERVAL_MS 120000UL   // the target is read back this often (the interface may change it)
 #define CONTROL_READ_AFTER_WRITE_MS 5000UL  // and this long after a write, once the board has recomputed
+#define CONTROL_ID_PAUSE_MS 1500UL          // between the software command a board did not answer and registry 0x60
+#define CONTROL_ID_RETRY_PAUSE_MS 3000UL    // and before that registry is asked a second time, when nothing came back
 
 // Sends a frame and collects the reply bytes. Returns the number of bytes received (0: no answer).
 // firstByteMs: how long to wait for the first byte (a memory write is acknowledged once done).
@@ -451,6 +453,7 @@ static size_t x10aFrame(uint8_t cmd, const uint8_t *data, size_t n, uint8_t *out
 struct X10aClient
 {
   X10aExchangeFn exchange = nullptr;
+  void (*pause)(unsigned long ms) = nullptr; // waits between two questions of the identification (none: no wait)
   unsigned writes = 0; // frames written to the unit (statistics)
   // What the last identification received, for the event history when it gives nothing: the bytes that answered
   // the software command and registry 0x60 (-1: not asked), and the first four of the latter
@@ -561,21 +564,58 @@ struct X10aClient
   // out9 holds the id read before ("" when none): a unit that gave 8 digits has the 'L' command, and its registry
   // 0x60 is not read in its place when a reply is lost. The newer units answer that registry too, with other
   // bytes at 15 and 14: the unit then looked like another board, and a held target was dropped for it.
+  // A board without the command can stay silent for a moment after it: one read through a bi-zone module answered
+  // neither the command nor the registry asked right behind it, while it answers that registry at every poll
+  // (#604). So the registry is asked after a pause, and once more after a longer one when nothing at all came
+  // back. A board whose word was read that way before, and is one of the softwares known here, is asked the
+  // registry first and never the command again: only a known one, since a newer unit that lost its first replies
+  // gives a word there too, and must be asked the command again.
   bool readSoftwareId(char *out9)
   {
     bool hasL = strlen(out9) == 8;
-    uint8_t id[4];
-    idRegistryBytes = -1;
+    bool registryFirst = strlen(out9) == 4 && softwareKnown(out9);
+    idCommandBytes = idRegistryBytes = -1;
     lastReply = 0;
-    bool answered = command(0x4C, nullptr, 0, id, 4);
-    idCommandBytes = (int)lastReply;
-    if (answered)
+    if (!registryFirst)
     {
-      snprintf(out9, 9, "%02X%02X%02X%02X", id[3], id[2], id[1], id[0]);
-      return true;
+      uint8_t id[4];
+      bool answered = command(0x4C, nullptr, 0, id, 4);
+      idCommandBytes = (int)lastReply;
+      if (answered)
+      {
+        snprintf(out9, 9, "%02X%02X%02X%02X", id[3], id[2], id[1], id[0]);
+        return true;
+      }
+      if (hasL)
+        return false;
+      if (idCommandBytes == 0) // silence, not a refusal: the board may need a moment
+        wait(CONTROL_ID_PAUSE_MS);
     }
-    if (hasL)
-      return false;
+    if (readSoftwareRegistry(out9))
+      return true;
+    if (idRegistryBytes != 0)
+      return false; // an answer that is not the registry: asking again would not change it
+    wait(CONTROL_ID_RETRY_PAUSE_MS);
+    return readSoftwareRegistry(out9);
+  }
+
+  void wait(unsigned long ms)
+  {
+    if (pause != nullptr)
+      pause(ms);
+  }
+
+  static bool softwareKnown(const char *id)
+  {
+    for (size_t i = 0; i < CONTROL_PROFILE_COUNT; i++)
+      if (strcmp(CONTROL_PROFILES[i].softwareId, id) == 0)
+        return true;
+    return false;
+  }
+
+  // The software word of the boards without the 'L' command, from registry 0x60. false: no sound reply.
+  bool readSoftwareRegistry(char *out9)
+  {
     // 03 40 60 crc -> 40 60 L payload[L-2] crc
     uint8_t reg = 0x60, frame[CONTROL_FRAME_MAX], got[CONTROL_FRAME_MAX];
     if (exchange == nullptr)
