@@ -137,7 +137,9 @@ Open `http://espaltherma.local`, or the address shown by the installer (and on t
 
 3. **Values.** The recommended values of your model are selected. Pick more (or less) in the **Values** tab, which also shows their current readings. *Try not to get everything: it would make a very big MQTT message.*
 
-Everything is configured at runtime and kept across updates. To protect the settings, set an admin password in Settings → This device.
+Everything is configured at runtime and kept across updates.
+
+**The admin password.** Without one, whatever reaches the web interface can change the settings, the firmware, the relays and the targets: a device of your network, a web page that a browser of your network is led to (it can be made to talk to the board), or someone within radio range once the board has been without its network for two minutes and opens its setup network, whose password is public. With an admin password, set in Settings → This device, each of these changes asks for the user name `admin` and that password; the readings stay visible without it. Set one if you share your network, or if you would rather not rely on it. A forgotten password is cleared by installing again from the web installer with "Erase device" ticked, which clears every other setting too.
 
 # Controlling the heat pump
 
