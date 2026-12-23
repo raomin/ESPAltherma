@@ -1204,10 +1204,14 @@ async function setupHp() {
     d.candidates.forEach((c, i) => box.append(el('label', {class: 'cand'}, el('input', {type: 'radio', name: 'cand', value: c.model, checked: status.hp.model === c.model || (!status.hp.model && i === 0)}), niceModel(c.model), ' ', inUse(c))));
   }
   $('#hpConfirm').hidden = false;
-  $('#tmBox').hidden = !status.telemetry_available; $('#tmOn').checked = true;
+  // Ticked for a first set-up; a board whose model was confirmed before shows its own setting (it came back ticked
+  // at every visit, and confirming switched the reports on again)
+  $('#tmBox').hidden = !status.telemetry_available; $('#tmOn').checked = !status.hp.confirmed || !!(cfg.telemetry && cfg.telemetry.enabled);
 }
 async function useModel(name) {
-  const d = {hp: {model: name, confirmed: true, labels: []}};
+  // An empty list asks for the model's recommended values: not when the model in use is confirmed again
+  const same = status.hp.confirmed && status.hp.model === name;
+  const d = {hp: same ? {model: name, confirmed: true} : {model: name, confirmed: true, labels: []}};
   const share = !$('#tmBox').hidden && $('#tmOn').checked;
   if (!$('#tmBox').hidden) d.telemetry = {enabled: share};
   try {
