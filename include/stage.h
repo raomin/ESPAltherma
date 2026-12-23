@@ -14,4 +14,7 @@ volatile const char *hpStage = "starting";
 // stop publishing and the network manager drops the connection (it reconnects).
 volatile bool mqttWriteFailed = false;
 
+// mqtt.h: whether a message that may be lost (a log line, the values of a poll) can be written now, see mqttguard.h
+bool mqttFlowOpen();
+
 #endif

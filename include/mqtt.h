@@ -36,6 +36,49 @@ WiFiClientSecure secureClient; // MQTT over TLS, a runtime option
 PubSubClient client;
 Client *mqttNet = &plainClient; // the network client under PubSubClient
 
+#include <lwip/sockets.h>
+MqttFlow mqttFlow;               // the broker's connection takes data, or not (mqttguard.h)
+unsigned long mqttFlowEnded = 0; // a clog that just ended, in ms: the network manager writes it in the history
+
+// Whether the broker's connection takes data within waitMs, which is whether its send buffer has room. True when
+// that cannot be told: the write finds out.
+static bool mqttRoom(unsigned waitMs)
+{
+  int fd = mqttNet == &plainClient ? plainClient.fd() : secureClient.fd();
+  if (fd < 0)
+    return true;
+  fd_set w;
+  FD_ZERO(&w);
+  FD_SET(fd, &w);
+  struct timeval tv;
+  tv.tv_sec = 0;
+  tv.tv_usec = (long)waitMs * 1000L;
+  return select(fd + 1, nullptr, &w, nullptr, &tv) != 0;
+}
+
+bool mqttFlowOpen()
+{
+  unsigned long ended = 0;
+  bool open = flowOpen(mqttFlow, millis(), mqttRoom, &ended);
+  if (ended)
+    mqttFlowEnded = ended;
+  return open;
+}
+
+// A message that must go (the keep-alive, a state) on a connection known to be clogged: what fits its send buffer
+// is queued without waiting, and only what does not waits as the network client does, up to 10 s. Not under TLS,
+// where the bytes of the message are not those of the socket.
+static size_t mqttWriteClogged(const uint8_t *buf, size_t size)
+{
+  int fd = mqttNet == &plainClient ? plainClient.fd() : -1;
+  int sent = fd < 0 ? 0 : send(fd, buf, size, MSG_DONTWAIT);
+  if (sent < 0)
+    sent = 0;
+  if ((size_t)sent == size)
+    return size;
+  return sent + mqttNet->write(buf + sent, size - sent);
+}
+
 // What PubSubClient writes through: the network client, with one failed write ending all the following ones
 // (mqttguard.h). Everything else goes straight to the network client.
 class MqttLink : public Client
@@ -44,17 +87,19 @@ public:
   int connect(IPAddress ip, uint16_t port) override
   {
     mqttWriteFailed = false; // a new connection starts clean
+    mqttFlow.reset();
     return mqttNet->connect(ip, port);
   }
   int connect(const char *host, uint16_t port) override
   {
     mqttWriteFailed = false;
+    mqttFlow.reset();
     return mqttNet->connect(host, port);
   }
   size_t write(uint8_t b) override { return write(&b, 1); }
   size_t write(const uint8_t *buf, size_t size) override
   {
-    return guardedWrite(mqttWriteFailed, size, [&]() { return mqttNet->write(buf, size); });
+    return guardedWrite(mqttWriteFailed, size, [&]() { return mqttFlow.clogged ? mqttWriteClogged(buf, size) : mqttNet->write(buf, size); });
   }
   int available() override { return mqttNet->available(); }
   int read() override { return mqttNet->read(); }
@@ -300,7 +345,8 @@ void sendValues()
     return;
   }
   mqttValuesTooLarge=false;
-  mqttPublish(mqttTopics.attr, jsonbuff);
+  if (mqttFlowOpen()) // else these values are not sent: the next poll brings them again
+    mqttPublish(mqttTopics.attr, jsonbuff);
   mqttValuesEnd();
 }
 

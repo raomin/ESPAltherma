@@ -102,7 +102,8 @@ void MQTTSerial::drain()
 #endif
         if (!config.disableLogMessages && !mqttWriteFailed && _client!=nullptr &&_client->connected()){ // connected over WiFi or Ethernet
             bool fits = MQTT_MAX_HEADER_SIZE + 2 + strlen(_topic) + len <= _client->getBufferSize();
-            if (fits && !_client->publish(_topic,(const uint8_t*)chunk,len))
+            // a line the connection has no room for is not sent (mqttguard.h): it stays in the web interface's log
+            if (fits && mqttFlowOpen() && !_client->publish(_topic,(const uint8_t*)chunk,len))
                 mqttWriteFailed = true; // the broker does not take data: stop here (see stage.h)
         }
         if (onChunk != nullptr){
