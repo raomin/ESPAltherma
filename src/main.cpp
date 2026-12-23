@@ -1043,7 +1043,7 @@ void publishValues()
         if (config.binaryAsNumber) {if (!strcmp(v,"ON")) v="1";else if (!strcmp(v,"OFF")) v="0";}
         char topic[128];
         int n=snprintf(topic,sizeof(topic),"%s%s",config.oneTopicPrefix,reading.label);
-        if (n>=0 && (size_t)n<sizeof(topic)) mqttPublish(topic,v);
+        if (n>=0 && (size_t)n<sizeof(topic)) {if (mqttFlowOpen()) mqttPublish(topic,v);}
         else mqttSerial.println("Value topic too long; publish skipped.");
       });
     mqttValuesBegin(valuesMessageRoom()); // one topic per value: the message only holds what the firmware adds

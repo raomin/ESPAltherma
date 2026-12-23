@@ -417,6 +417,26 @@ void startNetworkServices()
 
 void mqttLoop()
 {
+  if (mqttFlow.clogged)
+  { // the connection takes no data (mqttguard.h): closed when that lasts, without waiting in a write
+    unsigned long at = millis();
+    if (!client.connected())
+      mqttFlow.reset();
+    else if (mqttRoom(0))
+      mqttFlowEnded = mqttFlow.clear(at);
+    else if (mqttFlow.expired(at))
+    {
+      mqttNet->stop();
+      netHistory(true, "MQTT: the broker took no data for %lu s, reconnecting (%u messages not sent)", (at - mqttFlow.since) / 1000UL, mqttFlow.held);
+      mqttFlow.reset();
+    }
+  }
+  if (mqttFlowEnded)
+  {
+    if (mqttFlowEnded >= MQTT_CLOG_SAID_MS)
+      netHistory(true, "MQTT: the broker took no data for %lu s, %u messages not sent", mqttFlowEnded / 1000UL, mqttFlow.held);
+    mqttFlowEnded = 0;
+  }
   if (mqttWriteFailed)
   { // not client.disconnect(): its DISCONNECT packet would wait 10s more
     mqttWriteFailed = false;
