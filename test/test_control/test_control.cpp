@@ -2162,6 +2162,23 @@ void test_a_known_board_without_the_L_command_is_not_sent_it_again()
     TEST_ASSERT_EQUAL_STRING("18002904", n.softwareId);
 }
 
+// The hold is part of what Home Assistant is told: setting it asks for a publication, as the applied curve
+// does. It was published one request late (#604).
+void test_a_new_hold_is_published()
+{
+    CurveControl c = fresh();
+    c.ramOnly = true;
+    TEST_ASSERT_TRUE(c.identify(1000));
+    c.changed = false;
+    c.setHeld(50);
+    TEST_ASSERT_TRUE(c.changed);
+    c.changed = false;
+    c.setHeld(50); // the same hold: nothing new to tell
+    TEST_ASSERT_FALSE(c.changed);
+    c.setHeld(-1);
+    TEST_ASSERT_TRUE(c.changed);
+}
+
 // The unit's own energy meter where the profile knows its address: a 32-bit count read once a minute, unknown
 // after a failed read until the next one, not offered on the boards without the address. Nothing written.
 void test_the_unit_energy_meter_is_read_where_mapped()
@@ -2659,6 +2676,7 @@ int main(int, char **)
     RUN_TEST(test_software_66F2_from_its_owners_dump);
     RUN_TEST(test_a_board_deaf_after_the_software_command_is_asked_again_after_a_pause);
     RUN_TEST(test_a_known_board_without_the_L_command_is_not_sent_it_again);
+    RUN_TEST(test_a_new_hold_is_published);
     RUN_TEST(test_the_unit_energy_meter_is_read_where_mapped);
     RUN_TEST(test_the_unit_model_name_is_read_from_the_memory);
     RUN_TEST(test_every_mapped_software_reads_its_meter_and_counters);

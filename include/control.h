@@ -922,6 +922,7 @@ struct CurveControl : X10aClient
     {
       held = value;
       heldChanged = true;
+      changed = true; // the published attributes carry it: without this they showed the hold before (#604)
     }
   }
 
