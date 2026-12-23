@@ -1984,6 +1984,84 @@ void test_a_board_without_the_L_command_is_identified_by_registry_0x60()
     TEST_ASSERT_EQUAL_STRING("4562", u.softwareId);
 }
 
+// 66F2, the ground-source sibling of 76F2: the bytes of an owner's dump (#742). The range records sit 7 below
+// 76F2's and the memory holds the curves at the usual indexes; with that unit's settings the leaving water target
+// is ready (24..45 for a value saved in the memory, the unit's own 24..65 when held in the RAM), the hot water one
+// is not (its tank is on a fixed setpoint), the power limit is not mapped and the meter reads. Nothing is written
+// anywhere but the two curve words.
+void test_software_66F2_from_its_owners_dump()
+{
+    const ControlProfile &p = FakeUnit::profileFor("66F2");
+    TEST_ASSERT_EQUAL_STRING("66F2", p.softwareId);
+    unit.hasL = false;
+    unit.reg60[15] = 0x66;
+    unit.reg60[14] = 0xF2;
+    memset(unit.ram, 0, sizeof(unit.ram));
+    memset(unit.memory, 0, sizeof(unit.memory));
+    const uint8_t records[20] = {0xFF, 0x00, 0x1A, 0x23, 0x08, 0xFF, 0x00, 0x10, 0x2D, 0x08,
+                                 0xFF, 0x00, 0x2A, 0x18, 0x08, 0xFF, 0x00, 0x16, 0x18, 0x08};
+    memcpy(unit.ram + 0x2BEA, records, sizeof(records));
+    unit.memory[278] = 0x0A;
+    unit.memory[366] = 0x2B;
+    unit.memory[367] = 0x3F;
+    unit.memory[372] = 0x2F;
+    unit.memory[373] = 0x1B;
+    unit.memory[374] = 0x77;
+    unit.setWord(0x15A4, 45 << 8);
+    unit.setWord(0x15E2, 60 << 8);
+    unit.setWord(0x15A6, 30 << 8);
+    unit.setWord(0x15E4, 35 << 8);
+    unit.setWord(0x103C, 48 << 8);
+    unit.setWord(0x10A0, 0x21D9); // 33.85
+    unit.setU32(0x084E, 99120);
+
+    CurveControl lwt = fresh(CONTROL_LWT);
+    TEST_ASSERT_TRUE(lwt.identify(1000));
+    TEST_ASSERT_EQUAL_STRING("66F2", lwt.softwareId);
+    TEST_ASSERT_EQUAL(30, lwt.target);
+    TEST_ASSERT_EQUAL(35, lwt.targetLo);
+    TEST_ASSERT_EQUAL(33, lwt.effective);
+    TEST_ASSERT_EQUAL(24, lwt.minTarget);
+    TEST_ASSERT_EQUAL(45, lwt.maxTarget);
+    TEST_ASSERT_EQUAL(30, lwt.savedA); // the memory's curve, decoded with the ranges read
+    TEST_ASSERT_EQUAL(35, lwt.savedB);
+
+    CurveControl held = fresh(CONTROL_LWT);
+    held.ramOnly = true;
+    TEST_ASSERT_TRUE(held.identify(1000));
+    TEST_ASSERT_EQUAL(24, held.minTarget);
+    TEST_ASSERT_EQUAL(65, held.maxTarget);
+    held.request(32);
+    held.tick(2000);
+    TEST_ASSERT_EQUAL(32 << 8, unit.word(0x15A6));
+    TEST_ASSERT_EQUAL(32 << 8, unit.word(0x15E4));
+    TEST_ASSERT_EQUAL(32, held.held);
+    TEST_ASSERT_EQUAL(0, unit.memoryWrites);
+    TEST_ASSERT_EQUAL(0, unit.badWrites);
+
+    CurveControl dhw = fresh();
+    TEST_ASSERT_FALSE(dhw.identify(1000));
+    TEST_ASSERT_EQUAL(CONTROL_NOT_CURVE_MODE, dhw.status); // that tank is on a fixed setpoint
+    unit.memory[278] = 0x0B;
+    TEST_ASSERT_TRUE(dhw.identify(2000));
+    TEST_ASSERT_EQUAL(45, dhw.minTarget);
+    TEST_ASSERT_EQUAL(60, dhw.maxTarget);
+    TEST_ASSERT_EQUAL(45, dhw.savedA);
+    TEST_ASSERT_EQUAL(60, dhw.savedB);
+
+    LimitControl l = freshLimit();
+    TEST_ASSERT_FALSE(l.identify(1000));
+    TEST_ASSERT_EQUAL(CONTROL_UNSUPPORTED, l.status);
+
+    MeterReader m;
+    m.exchange = fakeExchange;
+    m.tick(1000);
+    TEST_ASSERT_TRUE(m.known);
+    TEST_ASSERT_EQUAL_UINT32(99120, m.heatKWh);
+    TEST_ASSERT_FALSE(m.counterMapped(8));
+    TEST_ASSERT_EQUAL(2, unit.ramWrites); // the two curve words of the held target, nothing else
+}
+
 // The unit's own energy meter where the profile knows its address: a 32-bit count read once a minute, unknown
 // after a failed read until the next one, not offered on the boards without the address. Nothing written.
 void test_the_unit_energy_meter_is_read_where_mapped()
@@ -2101,7 +2179,7 @@ void test_every_mapped_software_reads_its_meter_and_counters()
         }
         TEST_ASSERT_EQUAL(0, unit.ramWrites + unit.memoryWrites);
     }
-    TEST_ASSERT_EQUAL(17, mapped); // the Hybrid (9051), 20007902, 17014004 and 17014002 included
+    TEST_ASSERT_EQUAL(18, mapped); // the Hybrid (9051), 20007902, 17014004, 17014002 and 66F2 included
 }
 
 // 20002203: the heat produced, the compressor and pump hours and the compressor starts of the interface, 32-bit
@@ -2235,7 +2313,9 @@ void test_the_energy_of_each_mode_is_read_on_20002203()
             continue;
         for (size_t i = 5; i < 8; i++)
             TEST_ASSERT_EQUAL_MESSAGE(q.ramHeatKwh != 0, unitCounterAddress(q.counters, i) != 0, q.softwareId);
-        TEST_ASSERT_EQUAL_MESSAGE(q.ramHeatKwh != 0, unitCounterAddress(q.counters, 8) != 0, q.softwareId);
+        // 66F2: the word of the electricity total reads 0 in every dump of the one unit seen, so it is left out
+        bool noElectricity = strcmp(q.softwareId, "66F2") == 0;
+        TEST_ASSERT_EQUAL_MESSAGE(q.ramHeatKwh != 0 && !noElectricity, unitCounterAddress(q.counters, 8) != 0, q.softwareId);
         for (size_t i = 9; i < UNIT_COUNTER_BOILER; i++)
             TEST_ASSERT_EQUAL_UINT16(0, unitCounterAddress(q.counters, i));
     }
@@ -2476,6 +2556,7 @@ int main(int, char **)
     RUN_TEST(test_power_limit_restored_and_current_kind);
     RUN_TEST(test_power_limit_on_every_mapped_board);
     RUN_TEST(test_a_board_without_the_L_command_is_identified_by_registry_0x60);
+    RUN_TEST(test_software_66F2_from_its_owners_dump);
     RUN_TEST(test_the_unit_energy_meter_is_read_where_mapped);
     RUN_TEST(test_the_unit_model_name_is_read_from_the_memory);
     RUN_TEST(test_every_mapped_software_reads_its_meter_and_counters);

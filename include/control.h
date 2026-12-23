@@ -314,6 +314,24 @@ static const ControlProfile CONTROL_PROFILES[] = {
      {0x2B61, 0x2B62, 0x15AA, 0x2B41, 0x1706, 0},
      0x084E,
      {0x17A2, 0x1786, 0x1734, 0x1782, 0x1856, 0x17B2, 0x1748, 0x1796, 0x084A}},
+    // The ground-source boards of the same years (Altherma GEO2 EGSQH-A, AS1706434 boards) on the sibling software:
+    // no image of it, the addresses come from six memory dumps of an EGSQH10S18AA9W and what its interface showed
+    // then (viljar33-code, #742). The converted settings, the targets, the meter and the counters are where 76F2
+    // keeps them: the hot water curve 45/60, the leaving water curve 30 at 15 °C and 35 at -20 °C, the tank's 48,
+    // the leaving water's 33.85 and the four 20.0 kW limits. The range records sit 7 lower: 35..60 and 45..60 for
+    // the tank, [9-01]..[9-00] = 24..65 and 24..45 for the leaving water. The memory image is in the RAM at 0x30BB,
+    // where it starts with the unit's name: the two curves read at the usual indexes (45/60 and 35/30), the tank's
+    // mode bit is clear (that tank is on a fixed setpoint) and the main zone's bits read as on the other softwares
+    // with a weather-dependent zone. The meter (99120 kWh) equals its float and the heat of the three modes
+    // (81476 + 17644 + 0); the hours and the starts read 13773, 2520 and 17450 h, 10221 starts. The word of the
+    // electricity reads 0 there: not mapped. Where this software keeps the limitation bytes is not known.
+    // Nothing written on a unit yet, and nothing compared with that unit's interface beyond the settings.
+    {"66F2",
+     {0x15A4, 0x15E2, 366, 367, 0x2BEA, 0x2BEF, 278, 0x01, 0x103C, 0x1278},
+     {0x15A6, 0x15E4, 373, 372, 0x2BF9, 0x2BF4, 374, 0x0C, 0x10A0, 0},
+     {},
+     0x084E,
+     {0x17A2, 0x1786, 0x1734, 0x1782, 0x1856, 0x17B2, 0x1748, 0x1796, 0}},
     // Two softwares mapped for the meter and the counters only (no targets yet): the 4-8 kW EHVH/EHVX/EHVZ/EHBH/EHBX
     // E series on their 2019 software, and the 2026 ground-source EGSAH/EGSAX boards.
     {"19016505", {}, {}, {}, 0x08E2, {0x37BE, 0x37A2, 0x375C, 0x379E, 0x385E, 0x37CE, 0x3770, 0x37B2, 0x08DE}},
