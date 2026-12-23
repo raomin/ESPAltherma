@@ -443,6 +443,7 @@ bool mqttHistoryUp = false;
 unsigned long mqttHistoryAt = 0;
 unsigned mqttHistoryChanges = 0;
 bool mqttLastUp = false;
+unsigned long mqttChangedAt = 0;
 
 static void mqttHistory(unsigned long now)
 {
@@ -451,12 +452,19 @@ static void mqttHistory(unsigned long now)
   {
     mqttLastUp = up;
     mqttHistoryChanges++;
+    mqttChangedAt = now;
   }
   if (!config.mqttServer[0] || config.mqttOff || up == mqttHistoryUp || (mqttHistoryAt != 0 && now - mqttHistoryAt < 300000UL))
     return;
-  char changes[40] = "";
-  if (mqttHistoryChanges > 1)
-    snprintf(changes, sizeof(changes), " (%u changes in the last minutes)", mqttHistoryChanges);
+  // At most one MQTT line every five minutes: a line that waited says since when it is true. "MQTT connected"
+  // five minutes after "MQTT lost" read as five minutes without the broker, for a board back within seconds.
+  char changes[64] = "";
+  unsigned long ago = (now - mqttChangedAt) / 60000UL;
+  size_t n = 0;
+  if (ago >= 1)
+    n = snprintf(changes, sizeof(changes), ", %lu min ago", ago);
+  if (mqttHistoryChanges > 1 && n < sizeof(changes))
+    snprintf(changes + n, sizeof(changes) - n, " (%u changes in the last minutes)", mqttHistoryChanges);
   if (up)
     eventAddf("MQTT connected to %s%s", config.mqttServer, changes);
   else
