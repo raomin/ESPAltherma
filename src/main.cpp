@@ -1828,26 +1828,29 @@ void loop()
     publishValues();
     heapMark("first values published");
   }
-  if (surveyReady && client.connected())
+  if (surveyReady && mqttReady())
   {
     LOOP_STAGE("publish survey");
     publishSurvey();
     heapMark("survey published");
   }
-  if (discoveryDirty && client.connected())
+  if ((discoveryDirty || mqttDiscovery.due(millis())) && mqttReady())
   {
+    if (discoveryDirty)
+      mqttDiscovery.changed(); // until the broker has taken it, every connection starts with it
     discoveryDirty = false;
+    mqttDiscovery.disconnected(); // once for this connection, whatever comes of it
     LOOP_STAGE("HA discovery");
     publishHomeAssistantDeviceDiscovery();
     heapMark("Home Assistant discovery");
   }
-  if (fwUpdate.dirty && client.connected())
+  if (fwUpdate.dirty && mqttReady())
   {
     fwUpdate.dirty = false;
     LOOP_STAGE("update entity");
     publishUpdateEntity();
   }
-  if ((dhwControl.changed || lwtControl.changed || coolControl.changed || addControl.changed || limitControl.changed) && client.connected())
+  if ((dhwControl.changed || lwtControl.changed || coolControl.changed || addControl.changed || limitControl.changed) && mqttReady())
   {
     LOOP_STAGE("target controls state");
     if (dhwControl.changed)

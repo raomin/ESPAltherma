@@ -52,8 +52,9 @@ struct MqttFlow
 // May a message that can be lost be written now? `room(ms)` says whether the connection takes data within ms: a
 // connection that had room waits a moment for it (a burst of messages fills the buffer until the broker has
 // acknowledged them), one known to be clogged is only asked. `ended` receives the length of a clog that ends here.
+// `lost` false: the message is not dropped but tried again later, so it is not counted among those not sent.
 template <class Room>
-bool flowOpen(MqttFlow &flow, unsigned long now, Room &&room, unsigned long *ended = nullptr)
+bool flowOpen(MqttFlow &flow, unsigned long now, Room &&room, unsigned long *ended = nullptr, bool lost = true)
 {
   if (room(flow.clogged ? 0U : MQTT_ROOM_WAIT_MS))
   {
@@ -68,8 +69,61 @@ bool flowOpen(MqttFlow &flow, unsigned long now, Room &&room, unsigned long *end
     flow.since = now;
     flow.held = 0;
   }
-  flow.held++;
+  if (lost)
+    flow.held++;
   return false;
 }
+
+// What the board sends after a connection (its entities, "Online", the subscriptions) is some thirty messages.
+// Sent in one go they fill the send buffer of a slow link, and the main loop stood in the network client's writes
+// for 8 to 26 s, right after the connection that a bad link had just cost. They now go one per pass of the main
+// loop, when the connection has room; one that has none is asked again at the next pass, at the same message.
+struct MqttSetup
+{
+  int step = -1; // the next message, -1: nothing to send
+
+  void start() { step = 0; }
+  void stop() { step = -1; } // the connection is gone: the next one starts over
+  bool pending() const { return step >= 0; }
+
+  // `open()` says whether a message can be written now, `run(step)` sends the message of a step and returns false
+  // when this board has none there. True once the last of the `count` steps is behind.
+  template <class Open, class Run>
+  bool advance(int count, Open &&open, Run &&run)
+  {
+    while (pending())
+    {
+      if (step >= count)
+      {
+        stop();
+        return true;
+      }
+      if (!open())
+        return false;
+      if (run(step++))
+        return false; // one message a pass
+    }
+    return false;
+  }
+};
+
+// The Home Assistant discovery is one message of tens of KB, retained by the broker. It was sent again at every
+// connection, so a link that had just failed got it first of all, and often failed again under it. The broker still
+// has it after a reconnection: it is sent again (a broker can lose what it kept) once the connection has held for a
+// minute. At the first connection, and as long as the broker never took the current one, it goes at once.
+#define MQTT_DISCOVERY_AGAIN_MS 60000UL
+struct DiscoveryResend
+{
+  bool held = false;    // the broker took the current discovery
+  bool waiting = false; // to be sent again on this connection
+  unsigned long since = 0;
+
+  void changed() { held = false; }                       // the entities changed, or the broker did
+  void sent() { held = true, waiting = false; }
+  bool atOnce() const { return !held; }
+  void connected(unsigned long now) { waiting = held, since = now; }
+  void disconnected() { waiting = false; }
+  bool due(unsigned long now) const { return waiting && now - since >= MQTT_DISCOVERY_AGAIN_MS; }
+};
 
 #endif

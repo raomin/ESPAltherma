@@ -113,9 +113,98 @@ void test_the_clock_wrapping_does_not_end_or_extend_a_clog(void)
     TEST_ASSERT_EQUAL(4000, flow.clear(start + 4000));
 }
 
+// After a connection: one message a pass, in order, none skipped or sent twice when the link has no room in between
+void test_the_messages_after_a_connection_go_one_a_pass_and_wait_for_room(void)
+{
+    MqttSetup setup;
+    bool room = true;
+    int sent[8], n = 0;
+    auto open = [&]() { return room; };
+    auto run = [&](int step) { if (step == 1 || step == 4) return false; sent[n++] = step; return true; }; // two steps without a message
+    TEST_ASSERT_FALSE(setup.pending());
+    TEST_ASSERT_FALSE(setup.advance(6, open, run)); // nothing before a connection
+    TEST_ASSERT_EQUAL(0, n);
+    setup.start();
+    TEST_ASSERT_FALSE(setup.advance(6, open, run));
+    TEST_ASSERT_EQUAL(1, n);
+    room = false;
+    for (int i = 0; i < 50; i++)
+        TEST_ASSERT_FALSE(setup.advance(6, open, run));
+    TEST_ASSERT_EQUAL(1, n);
+    TEST_ASSERT_TRUE(setup.pending());
+    room = true;
+    int passes = 0;
+    while (!setup.advance(6, open, run) && passes < 20)
+        passes++;
+    const int expected[4] = {0, 2, 3, 5};
+    TEST_ASSERT_EQUAL(4, n);
+    TEST_ASSERT_EQUAL_INT_ARRAY(expected, sent, 4);
+    TEST_ASSERT_FALSE(setup.pending());
+}
+
+void test_a_new_connection_starts_its_messages_over(void)
+{
+    MqttSetup setup;
+    int first = -1, n = 0;
+    auto open = []() { return true; };
+    auto run = [&](int step) { if (n++ == 0) first = step; return true; };
+    setup.start();
+    setup.advance(6, open, run);
+    setup.advance(6, open, run);
+    setup.stop(); // lost in the middle
+    TEST_ASSERT_FALSE(setup.pending());
+    n = 0;
+    setup.start();
+    setup.advance(6, open, run);
+    TEST_ASSERT_EQUAL(0, first);
+}
+
+// A message that waits for its turn marks the connection as clogged, so that it is closed after 10 s, but it is not
+// one of those not sent
+void test_a_message_that_waits_is_not_counted_as_lost(void)
+{
+    MqttFlow flow;
+    FakeLink link;
+    link.room = false;
+    for (int i = 0; i < 5; i++)
+        TEST_ASSERT_FALSE(flowOpen(flow, 1000 + i * 10, link, nullptr, false));
+    TEST_ASSERT_TRUE(flow.clogged);
+    TEST_ASSERT_EQUAL(0, flow.held);
+    TEST_ASSERT_FALSE(flowOpen(flow, 1100, link));
+    TEST_ASSERT_EQUAL(1, flow.held);
+    TEST_ASSERT_TRUE(flow.expired(1000 + MQTT_CLOG_LIMIT_MS));
+}
+
+void test_the_discovery_goes_at_once_until_the_broker_took_it_then_a_minute_after_a_reconnection(void)
+{
+    DiscoveryResend d;
+    d.connected(1000);
+    TEST_ASSERT_TRUE(d.atOnce()); // the first connection
+    TEST_ASSERT_FALSE(d.due(1000 + MQTT_DISCOVERY_AGAIN_MS));
+    d.disconnected(); // the link broke under it: the next connection starts with it again
+    d.connected(5000);
+    TEST_ASSERT_TRUE(d.atOnce());
+    d.sent();
+    TEST_ASSERT_FALSE(d.due(5000 + MQTT_DISCOVERY_AGAIN_MS)); // taken: not again on this connection
+    d.disconnected();
+    d.connected(100000); // a reconnection
+    TEST_ASSERT_FALSE(d.atOnce());
+    TEST_ASSERT_FALSE(d.due(100000 + MQTT_DISCOVERY_AGAIN_MS - 1));
+    TEST_ASSERT_TRUE(d.due(100000 + MQTT_DISCOVERY_AGAIN_MS));
+    d.disconnected();
+    TEST_ASSERT_FALSE(d.due(900000)); // that connection is gone
+    d.connected(1000000);
+    d.changed(); // other entities, or another broker
+    TEST_ASSERT_TRUE(d.atOnce());
+}
+
 int main(int, char **)
 {
     UNITY_BEGIN();
+    RUN_TEST(test_the_messages_after_a_connection_go_one_a_pass_and_wait_for_room);
+    RUN_TEST(test_a_new_connection_starts_its_messages_over);
+    RUN_TEST(test_a_message_that_waits_is_not_counted_as_lost);
+    RUN_TEST(test_the_discovery_goes_at_once_until_the_broker_took_it_then_a_minute_after_a_reconnection);
     RUN_TEST(test_one_failed_write_ends_the_following_ones);
     RUN_TEST(test_a_message_goes_when_the_connection_has_room);
     RUN_TEST(test_messages_are_dropped_without_waiting_while_the_connection_takes_nothing);

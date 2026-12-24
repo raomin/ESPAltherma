@@ -56,19 +56,27 @@ static bool mqttRoom(unsigned waitMs)
   return select(fd + 1, nullptr, &w, nullptr, &tv) != 0;
 }
 
-bool mqttFlowOpen()
+static bool mqttFlowAsk(bool lost)
 {
   unsigned long ended = 0;
-  bool open = flowOpen(mqttFlow, millis(), mqttRoom, &ended);
+  bool open = flowOpen(mqttFlow, millis(), mqttRoom, &ended, lost);
   if (ended)
     mqttFlowEnded = ended;
   return open;
 }
+bool mqttFlowOpen() { return mqttFlowAsk(true); }        // for a message that is dropped when it cannot go
+static bool mqttFlowReady() { return mqttFlowAsk(false); } // for one that is tried again at the next pass
 
-// A message that must go (the keep-alive, a state) on a connection known to be clogged: what fits its send buffer
-// is queued without waiting, and only what does not waits as the network client does, up to 10 s. Not under TLS,
-// where the bytes of the message are not those of the socket.
-static size_t mqttWriteClogged(const uint8_t *buf, size_t size)
+MqttSetup mqttSetup;             // what is sent after a connection, one message a pass (mqttguard.h)
+DiscoveryResend mqttDiscovery;   // whether the broker has the Home Assistant discovery (mqttguard.h)
+
+// Whether a message of the main loop that can wait (a target's state, the update entity, the discovery) goes now
+bool mqttReady() { return client.connected() && !mqttSetup.pending() && mqttFlowReady(); }
+
+// What fits the send buffer is queued without waiting: the network client waits for half of it to be free first.
+// Only what does not fit waits as the network client does: 10 s, and 10 s more each time a part goes. Not under
+// TLS, where the bytes of the message are not those of the socket.
+static size_t mqttWriteNow(const uint8_t *buf, size_t size)
 {
   int fd = mqttNet == &plainClient ? plainClient.fd() : -1;
   int sent = fd < 0 ? 0 : send(fd, buf, size, MSG_DONTWAIT);
@@ -99,7 +107,7 @@ public:
   size_t write(uint8_t b) override { return write(&b, 1); }
   size_t write(const uint8_t *buf, size_t size) override
   {
-    return guardedWrite(mqttWriteFailed, size, [&]() { return mqttFlow.clogged ? mqttWriteClogged(buf, size) : mqttNet->write(buf, size); });
+    return guardedWrite(mqttWriteFailed, size, [&]() { return mqttWriteNow(buf, size); });
   }
   int available() override { return mqttNet->available(); }
   int read() override { return mqttNet->read(); }
@@ -417,7 +425,6 @@ static void coolApply()
   client.publish(mqttTopics.coolState, coolingOn ? "ON" : "OFF", true);
 }
 
-// One connection attempt; on success publishes the discovery messages and subscribes.
 // The Smart Grid relays keep their state through a broker reconnect or a Home Assistant restart, so the
 // reported mode is the real one, retained: Home Assistant shows it again after its own restart.
 void publishSgState()
@@ -426,119 +433,198 @@ void publishSgState()
   client.publish(mqttTopics.sgState, s, true);
 }
 
+// The messages that follow a connection, one a step (MqttSetup). False: this board has none at that step. The buffer
+// is shared with the other discovery messages: each is built and sent within one call.
+enum MqttSetupStep
+{
+  SETUP_SENSORS,
+  SETUP_ONLINE,
+  SETUP_SWITCH,
+  SETUP_COOL,
+  SETUP_COOL_STATE,
+  SETUP_COOL_SUB,
+  SETUP_DISCOVERY,
+  SETUP_POWER_SUB,
+  SETUP_DETECT_SUB,
+  SETUP_SG,
+  SETUP_SG_SUB,
+  SETUP_SG_STATE,
+  SETUP_SAFETY,
+  SETUP_SAFETY_SUB,
+  SETUP_SERIAL_SUB,
+  SETUP_LIMIT,
+  SETUP_LIMIT_ON,
+  SETUP_CONTROLS, // two steps for each target control
+  SETUP_COUNT = SETUP_CONTROLS + 2 * CONTROL_KIND_COUNT
+};
+
+static bool mqttSetupStep(int step)
+{
+  auto &json = mqttDiscoveryJson;
+  if (step >= SETUP_CONTROLS)
+  {
+    // Target controls (experimental): the number entities follow the controls' state, published by the main loop
+    CurveControl *c = curveControls[(step - SETUP_CONTROLS) / 2];
+    bool second = (step - SETUP_CONTROLS) % 2;
+    if (!second)
+    {
+      controlDiscoveryOn[c->kind] = false;
+      c->changed = true;
+      if (controlEnabled(*c))
+        client.subscribe(mqttTopics.ctlSet[c->kind]);
+      else
+        client.publish(mqttTopics.cfgCtl[c->kind], "", true); // option off: remove the entities from HA
+      return true;
+    }
+    if (controlEnabled(*c))
+      return false;
+    client.publish(mqttTopics.cfgRestore[c->kind], "", true);
+    return true;
+  }
+  switch (step)
+  {
+  case SETUP_SENSORS:
+  {
+    int sensorLen = boardSensorDiscovery(json, sizeof(json), mqttTopics, BOARD_NAME); // with the board as the device's model
+    if (!discoveryFits(sensorLen, sizeof(json), "the AlthermaSensors entity"))
+      return false;
+    client.publish(mqttTopics.cfgSensor, json, true);
+    return true;
+  }
+  case SETUP_ONLINE:
+    client.publish(mqttTopics.lwt, "Online", true);
+    return true;
+  case SETUP_SWITCH:
+    if (config.thermPin < 0)
+    {
+      client.publish(mqttTopics.cfgSwitch, "", true); // no thermostat relay: remove the switch from HA
+      return true;
+    }
+    if (mqttTopics.legacy) // the legacy switch had no unique id: keep it so for the default base
+      snprintf(json, sizeof(json), "{\"name\":\"Altherma\",\"cmd_t\":\"~/POWER\",\"stat_t\":\"~/STATE\",\"pl_off\":\"OFF\",\"pl_on\":\"ON\",\"~\":\"%s\"}",
+               mqttTopics.base);
+    else // a second board needs its own entity
+      snprintf(json, sizeof(json), "{\"name\":\"Altherma\",\"cmd_t\":\"~/POWER\",\"stat_t\":\"~/STATE\",\"pl_off\":\"OFF\",\"pl_on\":\"ON\",\"~\":\"%s\","
+               "\"uniq_id\":\"%s_thermostat\",\"device\":{\"identifiers\":[\"%s\"],\"name\":\"%s\"}}",
+               mqttTopics.base, mqttTopics.id, mqttTopics.relayDeviceId, mqttTopics.relayDeviceName);
+    client.publish(mqttTopics.cfgSwitch, json, true);
+    return true;
+  case SETUP_COOL:
+  {
+    if (!coolConfigured())
+    {
+      client.publish(mqttTopics.cfgCool, "", true);
+      return true;
+    }
+    // The cooling demand relay, a switch next to the thermostat one
+    int coolLen = snprintf(json, sizeof(json),
+             "{\"name\":\"Altherma Cooling\",\"cmd_t\":\"~/COOL\",\"stat_t\":\"~/COOL_STATE\",\"pl_off\":\"OFF\",\"pl_on\":\"ON\",\"~\":\"%s\","
+             "\"uniq_id\":\"%s_cooling\",\"icon\":\"mdi:snowflake\",\"device\":{\"identifiers\":[\"%s\"],\"name\":\"%s\"}}",
+             mqttTopics.base, mqttTopics.id, mqttTopics.relayDeviceId, mqttTopics.relayDeviceName);
+    if (!discoveryFits(coolLen, sizeof(json), "the cooling switch"))
+      return false;
+    client.publish(mqttTopics.cfgCool, json, true);
+    return true;
+  }
+  case SETUP_COOL_STATE:
+    if (!coolConfigured())
+      return false;
+    client.publish(mqttTopics.coolState, coolingOn ? "ON" : "OFF", true);
+    return true;
+  case SETUP_COOL_SUB:
+    if (!coolConfigured())
+      return false;
+    client.subscribe(mqttTopics.cool);
+    return true;
+  case SETUP_DISCOVERY:
+    mqttDiscovery.connected(millis());
+    if (!mqttDiscovery.atOnce())
+      return false; // the broker has it: sent again once this connection has held (main.cpp)
+    discoveryDirty = false; // this one carries the changes too
+    publishHomeAssistantDeviceDiscovery();
+    return true;
+  case SETUP_POWER_SUB:
+    client.subscribe(mqttTopics.power);
+    mqttSubscribedAt = millis();
+    return true;
+  case SETUP_DETECT_SUB:
+    client.subscribe(mqttTopics.detectRun);
+    return true;
+  case SETUP_SG:
+  {
+    if (!smartGridConfigured())
+    {
+      client.publish(mqttTopics.cfgSg, "", true); // empty and retained: the entity goes from HA
+      return true;
+    }
+    int sgLen = smartGridDiscovery(json, sizeof(json), mqttTopics, BOARD_NAME);
+    if (!discoveryFits(sgLen, sizeof(json), "the Smart Grid select"))
+      return false;
+    client.publish(mqttTopics.cfgSg, json, true);
+    return true;
+  }
+  case SETUP_SG_SUB:
+    if (!smartGridConfigured())
+      return false;
+    client.subscribe(mqttTopics.sgSet);
+    return true;
+  case SETUP_SG_STATE:
+    if (!smartGridConfigured())
+      return false;
+    publishSgState();
+    return true;
+  case SETUP_SAFETY:
+    if (config.safetyPin < 0)
+      return false;
+    if (mqttTopics.legacy)
+      snprintf(json, sizeof(json), "{\"name\":\"Altherma Safety\",\"cmd_t\":\"~/SAFETY\",\"stat_t\":\"~/SAFETY_STATE\",\"pl_off\":\"0\",\"pl_on\":\"1\",\"~\":\"%s\"}",
+               mqttTopics.base);
+    else
+      snprintf(json, sizeof(json), "{\"name\":\"Altherma Safety\",\"cmd_t\":\"~/SAFETY\",\"stat_t\":\"~/SAFETY_STATE\",\"pl_off\":\"0\",\"pl_on\":\"1\",\"~\":\"%s\","
+               "\"uniq_id\":\"%s_safety\",\"device\":{\"identifiers\":[\"%s\"],\"name\":\"%s\"}}",
+               mqttTopics.base, mqttTopics.id, mqttTopics.relayDeviceId, mqttTopics.relayDeviceName);
+    client.publish(mqttTopics.cfgSafety, json, true);
+    return true;
+  case SETUP_SAFETY_SUB:
+    if (config.safetyPin < 0)
+      return false;
+    client.subscribe(mqttTopics.safety);
+    return true;
+  case SETUP_SERIAL_SUB: // DebugSerial - MQTT<>Serial gateway
+    if (!config.debugSerial)
+      return false;
+    client.subscribe(mqttTopics.serialTx);
+    return true;
+  case SETUP_LIMIT:
+    limitDiscoveryOn = false;
+    limitControl.changed = true;
+    updateDiscoveryOn = false; // the update entity is published again by the main loop
+    fwUpdate.dirty = true;
+    if (config.powerLimit)
+      client.subscribe(mqttTopics.limitSet);
+    else
+      client.publish(mqttTopics.cfgLimit, "", true);
+    return true;
+  case SETUP_LIMIT_ON:
+    if (config.powerLimit)
+      client.subscribe(mqttTopics.limitOnSet);
+    else
+      client.publish(mqttTopics.cfgLimitOn, "", true);
+    return true;
+  }
+  return false;
+}
+
+// One connection attempt. On success the discovery messages and the subscriptions follow, one a pass (mqttLoop).
 bool mqttConnectOnce()
 {
     mqttSerial.print("Attempting MQTT connection...");
-
+    mqttSetup.stop();
+    mqttDiscovery.disconnected();
     if (client.connect(mqttTopics.clientId, config.mqttUser, config.mqttPwd, mqttTopics.lwt, 0, true, "Offline"))
     {
       mqttSerial.println("connected!");
-      auto &json = mqttDiscoveryJson;
-      int sensorLen = boardSensorDiscovery(json, sizeof(json), mqttTopics, BOARD_NAME); // with the board as the device's model
-      if (discoveryFits(sensorLen, sizeof(json), "the AlthermaSensors entity"))
-        client.publish(mqttTopics.cfgSensor, json, true);
-      client.publish(mqttTopics.lwt, "Online", true);
-      if (config.thermPin >= 0)
-      {
-        if (mqttTopics.legacy) // the legacy switch had no unique id: keep it so for the default base
-          snprintf(json, sizeof(json), "{\"name\":\"Altherma\",\"cmd_t\":\"~/POWER\",\"stat_t\":\"~/STATE\",\"pl_off\":\"OFF\",\"pl_on\":\"ON\",\"~\":\"%s\"}",
-                   mqttTopics.base);
-        else // a second board needs its own entity
-          snprintf(json, sizeof(json), "{\"name\":\"Altherma\",\"cmd_t\":\"~/POWER\",\"stat_t\":\"~/STATE\",\"pl_off\":\"OFF\",\"pl_on\":\"ON\",\"~\":\"%s\","
-                   "\"uniq_id\":\"%s_thermostat\",\"device\":{\"identifiers\":[\"%s\"],\"name\":\"%s\"}}",
-                   mqttTopics.base, mqttTopics.id, mqttTopics.relayDeviceId, mqttTopics.relayDeviceName);
-        client.publish(mqttTopics.cfgSwitch, json, true);
-      }
-      else
-      {
-        // No thermostat relay: remove the switch from HA
-        client.publish(mqttTopics.cfgSwitch, "", true);
-      }
-      if (coolConfigured())
-      {
-        // The cooling demand relay, a switch next to the thermostat one
-        int coolLen = snprintf(json, sizeof(json),
-                 "{\"name\":\"Altherma Cooling\",\"cmd_t\":\"~/COOL\",\"stat_t\":\"~/COOL_STATE\",\"pl_off\":\"OFF\",\"pl_on\":\"ON\",\"~\":\"%s\","
-                 "\"uniq_id\":\"%s_cooling\",\"icon\":\"mdi:snowflake\",\"device\":{\"identifiers\":[\"%s\"],\"name\":\"%s\"}}",
-                 mqttTopics.base, mqttTopics.id, mqttTopics.relayDeviceId, mqttTopics.relayDeviceName);
-        if (discoveryFits(coolLen, sizeof(json), "the cooling switch"))
-          client.publish(mqttTopics.cfgCool, json, true);
-        client.publish(mqttTopics.coolState, coolingOn ? "ON" : "OFF", true);
-        client.subscribe(mqttTopics.cool);
-      }
-      else
-      {
-        client.publish(mqttTopics.cfgCool, "", true);
-      }
-
-      publishHomeAssistantDeviceDiscovery();
-
-      // Subscribe
-      client.subscribe(mqttTopics.power);
-      mqttSubscribedAt = millis();
-      client.subscribe(mqttTopics.detectRun);
-      if (smartGridConfigured())
-      {
-      // Smart Grid
-      int sgLen = smartGridDiscovery(json,sizeof(json),mqttTopics,BOARD_NAME);
-      if (discoveryFits(sgLen, sizeof(json), "the Smart Grid select"))
-        client.publish(mqttTopics.cfgSg, json, true);
-      client.subscribe(mqttTopics.sgSet);
-      publishSgState();
-      }
-      else
-      {
-      // Publish empty retained message so discovered entities are removed from HA
-      client.publish(mqttTopics.cfgSg, "", true);
-      }
-
-      if (config.safetyPin >= 0)
-      {
-      // Safety relay
-      if (mqttTopics.legacy)
-        snprintf(json, sizeof(json), "{\"name\":\"Altherma Safety\",\"cmd_t\":\"~/SAFETY\",\"stat_t\":\"~/SAFETY_STATE\",\"pl_off\":\"0\",\"pl_on\":\"1\",\"~\":\"%s\"}",
-                 mqttTopics.base);
-      else
-        snprintf(json, sizeof(json), "{\"name\":\"Altherma Safety\",\"cmd_t\":\"~/SAFETY\",\"stat_t\":\"~/SAFETY_STATE\",\"pl_off\":\"0\",\"pl_on\":\"1\",\"~\":\"%s\","
-                 "\"uniq_id\":\"%s_safety\",\"device\":{\"identifiers\":[\"%s\"],\"name\":\"%s\"}}",
-                 mqttTopics.base, mqttTopics.id, mqttTopics.relayDeviceId, mqttTopics.relayDeviceName);
-      client.publish(mqttTopics.cfgSafety, json, true);
-      client.subscribe(mqttTopics.safety);
-      }
-
-      if (config.debugSerial)
-      {
-      // DebugSerial - MQTT<>Serial gateway
-      client.subscribe(mqttTopics.serialTx);
-      }
-
-      // Target controls (experimental): the number entities follow the controls' state, published by the main loop
-      for (CurveControl *c : curveControls)
-      {
-        controlDiscoveryOn[c->kind] = false;
-        c->changed = true;
-        if (controlEnabled(*c))
-          client.subscribe(mqttTopics.ctlSet[c->kind]);
-        else
-        {
-          client.publish(mqttTopics.cfgCtl[c->kind], "", true); // option off: remove the entities from HA
-          client.publish(mqttTopics.cfgRestore[c->kind], "", true);
-        }
-      }
-      limitDiscoveryOn = false;
-      limitControl.changed = true;
-      updateDiscoveryOn = false; // the update entity is published again by the main loop
-      fwUpdate.dirty = true;
-      if (config.powerLimit)
-      {
-        client.subscribe(mqttTopics.limitSet);
-        client.subscribe(mqttTopics.limitOnSet);
-      }
-      else
-      {
-        client.publish(mqttTopics.cfgLimit, "", true);
-        client.publish(mqttTopics.cfgLimitOn, "", true);
-      }
+      mqttSetup.start();
       return true;
     }
     mqttSerial.printf("failed, rc=%d, try again in 5 seconds", client.state());
@@ -1015,5 +1101,8 @@ void publishHomeAssistantDeviceDiscovery()
   streamDeviceDiscoverySnapshot(snapshot, mqttDiscoverySink, &client, &removed);
 
   if (client.endPublish() && !mqttWriteFailed)
+  {
     haAnnounced.sent(components); // the next discovery leaves the removed ones out
+    mqttDiscovery.sent();
+  }
 }

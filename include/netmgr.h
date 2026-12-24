@@ -446,6 +446,11 @@ void mqttLoop()
       netHistory(true, "MQTT: the broker stopped taking data, reconnecting");
     }
   }
+  if (mqttSetup.pending() && client.connected() && !mqttWriteFailed)
+  {
+    LOOP_STAGE("MQTT setup");
+    mqttSetup.advance(SETUP_COUNT, mqttFlowReady, mqttSetupStep);
+  }
   if (!config.mqttServer[0] || config.mqttOff || client.connected())
     return;
   unsigned long now = millis();
@@ -501,6 +506,7 @@ void mqttReconnectNow()
     client.publish(mqttTopics.lwt, "Offline", true);
   client.disconnect();
   setupMqttClient();
+  mqttDiscovery.changed(); // another broker, or other topics
   mqttLastAttempt = 0;
 }
 
