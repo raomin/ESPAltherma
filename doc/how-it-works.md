@@ -1,6 +1,6 @@
 # How ESPAltherma recognises your heat pump
 
-All the definition files of [definitions](../definitions) (36 models) are merged at build time into one catalog of 656 distinct values (`scripts/gen_catalog.py`). One firmware therefore knows every model: it only has to find out which one it is connected to, and check that the definition really matches the unit.
+All the definition files of [definitions](../definitions) (40 models) are merged at build time into one catalog of 736 distinct values (`scripts/gen_catalog.py`). One firmware therefore knows every model: it only has to find out which one it is connected to, and check that the definition really matches the unit.
 
 ## Detecting the heat pump
 

@@ -3,6 +3,6 @@ contact_links:
   - name: Questions and model support
     url: https://github.com/raomin/ESPAltherma/discussions
     about: Ask and share in the Discussions. Bugs and suggestions have their forms here.
-  - name: ESPAltherma 2 beta feedback
+  - name: How ESPAltherma 2 works for you
     url: https://github.com/raomin/ESPAltherma/discussions/new?category=general
-    about: Tell how the beta went with your board and heat pump, and whether it was detected right, in a discussion of its own.
+    about: Your board, your heat pump, and whether it was detected right, in a discussion of its own.
