@@ -2009,6 +2009,90 @@ void test_a_board_without_the_L_command_is_identified_by_registry_0x60()
     TEST_ASSERT_EQUAL_STRING("4562", u.softwareId);
 }
 
+// 9652, the first software of the boards of 19016505: the bytes of an owner's dumps (#604), read through a bi-zone
+// module that stays silent after the software command. The two leaving water records are missing in the dump: here
+// they are 25..55 and 25..45, the minimum that the memory's bytes and the curve on the interface agree on.
+void test_software_9652_from_its_owners_dumps()
+{
+    const ControlProfile &p = FakeUnit::profileFor("9652");
+    TEST_ASSERT_EQUAL_STRING("9652", p.softwareId);
+    unit.hasL = false;
+    unit.reg60[15] = 0x96; // "iu_sw": "5296" in the unit's report
+    unit.reg60[14] = 0x52;
+    memset(unit.ram, 0, sizeof(unit.ram));
+    memset(unit.memory, 0, sizeof(unit.memory));
+    const uint8_t records[35] = {0xFF, 0x00, 0x1A, 0x23, 0x08, 0xFF, 0x00, 0x10, 0x2D, 0x08, // the tank's, as dumped
+                                 0xFF, 0x00, 0x1F, 0x19, 0x08, 0xFF, 0x00, 0x15, 0x19, 0x08, // missing in the dump
+                                 0xFF, 0x00, 0x05, 0x12, 0x08,                               // missing too
+                                 0xFF, 0x00, 0x12, 0x05, 0x08, 0xFF, 0x00, 0x12, 0x05, 0x08};
+    memcpy(unit.ram + 0x4E04, records, sizeof(records));
+    unit.memory[278] = 0x0A;
+    unit.memory[366] = 0x53;
+    unit.memory[367] = 0x3F;
+    unit.memory[372] = 0x2B;
+    unit.memory[373] = 0x07;
+    unit.memory[374] = 0x77;
+    unit.setWord(0x358A, 55 << 8);
+    unit.setWord(0x35C8, 60 << 8);
+    unit.setWord(0x358C, 26 << 8);
+    unit.setWord(0x35CA, 35 << 8);
+    unit.setWord(0x358E, 30 << 8); // the additional zone's curve, next to the main zone's
+    unit.setWord(0x35CC, 44 << 8);
+    unit.setWord(0x3022, 48 << 8);
+    unit.setWord(0x3076, 0x1D1E); // 29.12
+    unit.setU32(0x08D8, 98383);
+    unit.setU32(0x08D4, 25227);
+    unit.setU32(0x3854, 39911);
+
+    CurveControl lwt = fresh(CONTROL_LWT);
+    lwt.ramOnly = true;
+    TEST_ASSERT_TRUE(lwt.identify(1000));
+    TEST_ASSERT_EQUAL_STRING("9652", lwt.softwareId);
+    TEST_ASSERT_EQUAL(26, lwt.target);
+    TEST_ASSERT_EQUAL(35, lwt.targetLo);
+    TEST_ASSERT_EQUAL(29, lwt.effective);
+    TEST_ASSERT_EQUAL(25, lwt.minTarget);
+    TEST_ASSERT_EQUAL(55, lwt.maxTarget);
+    TEST_ASSERT_EQUAL(26, lwt.savedA); // the memory's curve, decoded with the ranges read: the interface's 26 / 35
+    TEST_ASSERT_EQUAL(35, lwt.savedB);
+    lwt.request(30);
+    lwt.tick(2000);
+    TEST_ASSERT_EQUAL(30 << 8, unit.word(0x358C));
+    TEST_ASSERT_EQUAL(30 << 8, unit.word(0x35CA));
+    TEST_ASSERT_EQUAL(30 << 8, unit.word(0x358E)); // the other zone's curve and the tank's stay as they were
+    TEST_ASSERT_EQUAL(44 << 8, unit.word(0x35CC));
+    TEST_ASSERT_EQUAL(55 << 8, unit.word(0x358A));
+    TEST_ASSERT_EQUAL(60 << 8, unit.word(0x35C8));
+    TEST_ASSERT_EQUAL(0, unit.memoryWrites);
+    TEST_ASSERT_EQUAL(0, unit.badWrites);
+
+    CurveControl dhw = fresh();
+    TEST_ASSERT_FALSE(dhw.identify(1000));
+    TEST_ASSERT_EQUAL(CONTROL_NOT_CURVE_MODE, dhw.status); // that tank is on a fixed setpoint
+    unit.memory[278] = 0x0B;
+    TEST_ASSERT_TRUE(dhw.identify(2000));
+    TEST_ASSERT_EQUAL(45, dhw.minTarget);
+    TEST_ASSERT_EQUAL(60, dhw.maxTarget);
+    TEST_ASSERT_EQUAL(55, dhw.savedA);
+    TEST_ASSERT_EQUAL(60, dhw.savedB);
+
+    // records that make no sense at that place: no target offered, nothing written
+    memset(unit.ram + 0x4E0E, 0, 10);
+    CurveControl none = fresh(CONTROL_LWT);
+    TEST_ASSERT_FALSE(none.identify(1000));
+    TEST_ASSERT_EQUAL(CONTROL_UNSUPPORTED, none.status);
+
+    LimitControl l = freshLimit();
+    TEST_ASSERT_FALSE(l.identify(1000));
+    TEST_ASSERT_EQUAL(CONTROL_UNSUPPORTED, l.status);
+
+    MeterReader m;
+    m.exchange = fakeExchange;
+    m.tick(1000);
+    TEST_ASSERT_EQUAL(CONTROL_READY, m.status);
+    TEST_ASSERT_EQUAL_UINT32(98383, m.heatKWh);
+}
+
 // 66F2, the ground-source sibling of 76F2: the bytes of an owner's dump (#742). The range records sit 7 below
 // 76F2's and the memory holds the curves at the usual indexes; with that unit's settings the leaving water target
 // is ready (24..45 for a value saved in the memory, the unit's own 24..65 when held in the RAM), the hot water one
@@ -2330,7 +2414,7 @@ void test_every_mapped_software_reads_its_meter_and_counters()
         }
         TEST_ASSERT_EQUAL(0, unit.ramWrites + unit.memoryWrites);
     }
-    TEST_ASSERT_EQUAL(18, mapped); // the Hybrid (9051), 20007902, 17014004, 17014002 and 66F2 included
+    TEST_ASSERT_EQUAL(19, mapped); // the Hybrid (9051), 20007902, 17014004, 17014002, 66F2 and 9652 included
 }
 
 // 20002203: the heat produced, the compressor and pump hours and the compressor starts of the interface, 32-bit
@@ -2708,6 +2792,7 @@ int main(int, char **)
     RUN_TEST(test_power_limit_on_every_mapped_board);
     RUN_TEST(test_a_board_without_the_L_command_is_identified_by_registry_0x60);
     RUN_TEST(test_software_66F2_from_its_owners_dump);
+    RUN_TEST(test_software_9652_from_its_owners_dumps);
     RUN_TEST(test_a_board_deaf_after_the_software_command_is_asked_again_after_a_pause);
     RUN_TEST(test_a_known_board_without_the_L_command_is_not_sent_it_again);
     RUN_TEST(test_a_new_hold_is_published);

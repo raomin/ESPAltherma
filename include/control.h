@@ -334,6 +334,24 @@ static const ControlProfile CONTROL_PROFILES[] = {
      {},
      0x084E,
      {0x17A2, 0x1786, 0x1734, 0x1782, 0x1856, 0x17B2, 0x1748, 0x1796, 0}},
+    // The first software of the 4-8 kW EHVH/EHVX/EHVZ/EHBH/EHBX D boards that 19016505 updates (AS1708687): no 'L'
+    // command, its id comes from registry 0x60 like 76F2's. No image of it: the addresses are 19016505's 0x0A lower,
+    // checked in two memory dumps of an EHVZ08S18DA9W7 read through its bi-zone module (robertbialy, #604) and what
+    // its interface showed then: the main zone's curve 26 / 35, the additional zone's 30 / 44 next to it, the tank's
+    // 48, the leaving water's 29.1 the unit reported the same day. The memory image is in the RAM at 0x0AA6, 0x0A
+    // below 19016505's too, and holds the same curves at the usual indexes: hence a minimum of 25 for both points of
+    // the leaving water. The range records sit 0x41 lower: 35..60 and 45..60 for the tank; the 16 bytes that hold the
+    // two of the leaving water are missing in the dump, their place is 19016505's order (tank A, tank B, leaving
+    // water B, leaving water A, one more, the two of the cooling), which the records around them follow. The board
+    // reads them before any write and offers no target when they make no sense. The meter (98383 kWh), the electricity
+    // (25227 kWh), the hours (25852, 1300 and 29861 h) and the starts (39911 = 38524 + 0 + 1387) at 0x0A lower as
+    // well. The limitation bytes are not placed, as on 19016505. Nothing written on a unit yet.
+    {"9652",
+     {0x358A, 0x35C8, 366, 367, 0x4E04, 0x4E09, 278, 0x01, 0x3022, 0x327A},
+     {0x358C, 0x35CA, 373, 372, 0x4E13, 0x4E0E, 374, 0x0C, 0x3076, 0},
+     {},
+     0x08D8,
+     {0x37B4, 0x3798, 0x3752, 0x3794, 0x3854, 0x37C4, 0x3766, 0x37A8, 0x08D4}},
     // Two softwares mapped for the meter and the counters only (no targets yet): the 4-8 kW EHVH/EHVX/EHVZ/EHBH/EHBX
     // E series on their 2019 software, and the 2026 ground-source EGSAH/EGSAX boards.
     {"19016505", {}, {}, {}, 0x08E2, {0x37BE, 0x37A2, 0x375C, 0x379E, 0x385E, 0x37CE, 0x3770, 0x37B2, 0x08DE}},
