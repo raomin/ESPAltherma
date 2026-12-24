@@ -394,9 +394,9 @@ td.nowrap{white-space:nowrap;color:var(--ink2)}
    <svg class="pins" viewBox="0 0 360 132" aria-hidden="true" translate="no">
     <rect x="10" y="10" width="70" height="100" rx="12" class="eq"/><rect x="280" y="10" width="70" height="100" rx="12" class="eq"/>
     <text x="45" y="128" text-anchor="middle" class="tl">X10A</text><text x="315" y="128" text-anchor="middle" class="tl" id="pinBoard">ESP32</text>
-    <g class="ts"><text x="22" y="31">1 5V</text><text x="22" y="51">2 TX</text><text x="22" y="71">3 RX</text><text x="22" y="91">5 GND</text>
-    <text x="292" y="31">5V</text><text x="292" y="51" id="pinRx"></text><text x="292" y="71" id="pinTx"></text><text x="292" y="91">GND</text></g>
-    <path d="M80 26H280M80 86H280" style="stroke:var(--ink2);stroke-width:2;fill:none;opacity:.6"/><path d="M80 46H280" style="stroke:var(--hot);stroke-width:3;fill:none;stroke-linecap:round"/><path d="M80 66H280" style="stroke:var(--cold);stroke-width:3;fill:none;stroke-linecap:round"/>
+    <g class="ts"><text x="22" y="31" class="w5v">1 5V</text><text x="22" y="51">2 TX</text><text x="22" y="71">3 RX</text><text x="22" y="91">5 GND</text>
+    <text x="292" y="31" class="w5v">5V</text><text x="292" y="51" id="pinRx"></text><text x="292" y="71" id="pinTx"></text><text x="292" y="91">GND</text></g>
+    <path class="w5v" d="M80 26H280" style="stroke:var(--ink2);stroke-width:2;fill:none;opacity:.6"/><path d="M80 86H280" style="stroke:var(--ink2);stroke-width:2;fill:none;opacity:.6"/><path d="M80 46H280" style="stroke:var(--hot);stroke-width:3;fill:none;stroke-linecap:round"/><path d="M80 66H280" style="stroke:var(--cold);stroke-width:3;fill:none;stroke-linecap:round"/>
    </svg>
    <div class="row"><label class="f"><span class="k">RX pin (to X10A TX)</span><input type="number" id="sRx"></label><label class="f"><span class="k">TX pin (to X10A RX)</span><input type="number" id="sTx"></label><label class="f"><span class="k">Read every (seconds)</span><input type="number" id="sFreq" min="5"></label></div>
    <div class="row"><label class="f"><span class="k">Outdoor temperature on the home page</span><select id="sOutdoor"><option value="unit">Outdoor unit's sensor</option><option value="aux">External sensor (R6T)</option></select></label><label class="f"><span class="k">Room temperature on the home page</span><select id="sIndoor"><option value="unit">The unit's own sensor</option><option value="aux">External sensor (R6T)</option></select></label></div>
@@ -1317,6 +1317,7 @@ function fillSettings() {
   $('#sOutdoor').onchange = () => { if ($('#sOutdoor').value === 'aux') $('#sIndoor').value = 'unit'; };
   $('#sIndoor').onchange = () => { if ($('#sIndoor').value === 'aux') $('#sOutdoor').value = 'unit'; };
   tx('pinRx', 'G' + cfg.hp.rx); tx('pinTx', 'G' + cfg.hp.tx); tx('pinBoard', status.board || 'ESP32');
+  if (status.board === 'esp32-poe') document.querySelectorAll('.pins .w5v').forEach(e => e.style.display = 'none'); // fed by its Ethernet cable or USB: no 5V wire
   $('#sTherm').value = r.therm_pin; $('#sCool').value = r.cool_pin == null ? -1 : r.cool_pin; $('#sCoolHigh').checked = r.cool_high !== false; $('#sSg1').value = r.sg1_pin; $('#sSg2').value = r.sg2_pin; $('#sSafety').value = r.safety_pin;
   $('#sThermHigh').checked = r.therm_high; $('#sSgHigh').checked = r.sg_high; $('#sSafetyHigh').checked = r.safety_high;
   $('#sSgTimeout').value = r.sg_timeout_s || 0;

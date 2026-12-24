@@ -37,6 +37,6 @@
  "Tiny, no screen. X10A on the Grove port": "Minuscolo, senza schermo. X10A sul connettore Grove",
  "Product page": "Pagina del prodotto",
  "Not tested": "Non testato",
- "Wired Ethernet, experimental. Flash it through a USB-serial adapter (IO0 to GND while powering up)": "Ethernet cablata, sperimentale. Da flashare con un adattatore USB-seriale (IO0 a GND all'accensione)",
- "Wired Ethernet / PoE, experimental. X10A on the UEXT connector": "Ethernet cablata / PoE, sperimentale. X10A sul connettore UEXT"
+ "Wired Ethernet. Flash it through a USB-serial adapter (IO0 to GND while powering up)": "Ethernet cablata. Da flashare con un adattatore USB-seriale (IO0 a GND all'accensione)",
+ "Wired Ethernet / PoE. X10A on the UEXT connector, without the 5V wire": "Ethernet cablata / PoE. X10A sul connettore UEXT, senza il filo 5V"
 }

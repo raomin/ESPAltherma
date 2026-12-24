@@ -109,6 +109,8 @@ The RX and TX pins of each board:
 | WT32-ETH01 | GPIO 5 (RXD) | GPIO 17 (TXD) |
 | Olimex ESP32-PoE | GPIO 36 (UEXT) | GPIO 4 (UEXT) |
 
+The Olimex ESP32-PoE takes its power from its Ethernet cable or USB, and its UEXT connector has no 5V pin: leave the 5V pin of the X10A unconnected, and connect the GND.
+
 > The pins can be changed later in the web interface (Settings → Heat pump connection).
 
 Once connected, it looks like this:

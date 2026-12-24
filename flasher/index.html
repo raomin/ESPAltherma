@@ -96,7 +96,7 @@ footer a{color:inherit}
     <table>
       <thead><tr><th translate="no">X10A</th><th>Board</th></tr></thead>
       <tbody>
-        <tr><td translate="no">1 · 5V</td><td><span translate="no">5V / VIN</span> <span class="muted">(can power the board)</span></td></tr>
+        <tr id="row5v"><td translate="no">1 · 5V</td><td><span translate="no">5V / VIN</span> <span class="muted">(can power the board)</span></td></tr>
         <tr><td translate="no">2 · TX</td><td translate="no">GPIO <b id="pinRx">16</b> <span class="muted">(RX)</span></td></tr>
         <tr><td translate="no">3 · RX</td><td translate="no">GPIO <b id="pinTx">17</b> <span class="muted">(TX)</span></td></tr>
         <tr><td translate="no">5 · GND</td><td><span translate="no">GND</span> <span class="muted">(always connect it, even when powered by USB)</span></td></tr>
@@ -165,6 +165,8 @@ async function select(i) {
   button.manifest = 'manifest-' + board.id + '.json';
   document.getElementById('pinRx').textContent = board.rx;
   document.getElementById('pinTx').textContent = board.tx;
+  // A board fed by its Ethernet cable or USB, with no 5V pin next to its serial ones: that wire stays off
+  document.getElementById('row5v').classList.toggle('hidden', !!board.no5v);
   // Native-USB chips re-enumerate after the flash, and the installer loses the port before the WiFi step
   document.getElementById('usbNote').classList.toggle('hidden', !/S3|C3|C6/.test(board.chip));
   // The update file of this board, on this same site (the release, or the preview of the beta branch)

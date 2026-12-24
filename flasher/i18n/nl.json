@@ -37,6 +37,6 @@
  "Tiny, no screen. X10A on the Grove port": "Piepklein, zonder scherm. X10A op de Grove-poort",
  "Product page": "Productpagina",
  "Not tested": "Niet getest",
- "Wired Ethernet, experimental. Flash it through a USB-serial adapter (IO0 to GND while powering up)": "Bekabeld ethernet, experimenteel. Flash via een USB-serieeladapter (IO0 aan GND bij het inschakelen)",
- "Wired Ethernet / PoE, experimental. X10A on the UEXT connector": "Bekabeld ethernet / PoE, experimenteel. X10A op de UEXT-aansluiting"
+ "Wired Ethernet. Flash it through a USB-serial adapter (IO0 to GND while powering up)": "Bekabeld ethernet. Flash via een USB-serieeladapter (IO0 aan GND bij het inschakelen)",
+ "Wired Ethernet / PoE. X10A on the UEXT connector, without the 5V wire": "Bekabeld ethernet / PoE. X10A op de UEXT-aansluiting, zonder de 5V-draad"
 }
