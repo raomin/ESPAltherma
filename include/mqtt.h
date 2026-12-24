@@ -70,8 +70,17 @@ static bool mqttFlowReady() { return mqttFlowAsk(false); } // for one that is tr
 MqttSetup mqttSetup;             // what is sent after a connection, one message a pass (mqttguard.h)
 DiscoveryResend mqttDiscovery;   // whether the broker has the Home Assistant discovery (mqttguard.h)
 
+// The discovery is on its way, in pieces (below): nothing else may be written until its last byte. What can wait
+// waits; what cannot has the rest of it sent first, in one go (MqttLink::write).
+struct DiscoverySend;
+static DiscoverySend *discoverySend = nullptr;
+bool mqttDiscoverySending() { return discoverySend != nullptr; }
+static bool discoveryWriting = false; // the piece being written is the discovery's own
+static void mqttDiscoveryFinish();
+static void mqttDiscoveryDrop();
+
 // Whether a message of the main loop that can wait (a target's state, the update entity, the discovery) goes now
-bool mqttReady() { return client.connected() && !mqttSetup.pending() && mqttFlowReady(); }
+bool mqttReady() { return client.connected() && !mqttSetup.pending() && !mqttDiscoverySending() && mqttFlowReady(); }
 
 // What fits the send buffer is queued without waiting: the network client waits for half of it to be free first.
 // Only what does not fit waits as the network client does: 10 s, and 10 s more each time a part goes. Not under
@@ -107,6 +116,8 @@ public:
   size_t write(uint8_t b) override { return write(&b, 1); }
   size_t write(const uint8_t *buf, size_t size) override
   {
+    if (mqttDiscoverySending() && !discoveryWriting)
+      mqttDiscoveryFinish(); // never a message in the middle of another
     return guardedWrite(mqttWriteFailed, size, [&]() { return mqttWriteNow(buf, size); });
   }
   int available() override { return mqttNet->available(); }
@@ -621,6 +632,7 @@ bool mqttConnectOnce()
     mqttSerial.print("Attempting MQTT connection...");
     mqttSetup.stop();
     mqttDiscovery.disconnected();
+    mqttDiscoveryDrop();
     if (client.connect(mqttTopics.clientId, config.mqttUser, config.mqttPwd, mqttTopics.lwt, 0, true, "Offline"))
     {
       mqttSerial.println("connected!");
@@ -1049,15 +1061,80 @@ void callback(char *topic, byte *payload, unsigned int length)
   }
 }
 
-// Streams a device-discovery payload chunk straight to the MQTT socket (used as a DiscoverySink).
-static void mqttDiscoverySink(void *ctx, const char *data, size_t len)
+HaAnnounced haAnnounced; // the components of the last device discovery sent (haremoval.h)
+
+// The discovery being sent: what it is made of, and how far it is. Its text, 20 to 50 KB, is generated again for each
+// piece and only the piece is kept (TextWindow): the text only depends on what is copied here.
+#define DISCOVERY_PIECE 1400       // fits a send buffer that has room
+#define DISCOVERY_PIECES_A_PASS 4  // of the main loop
+struct DiscoverySend
 {
-  PubSubClient *c = static_cast<PubSubClient *>(ctx);
-  if (!mqttWriteFailed && c->write(reinterpret_cast<const uint8_t *>(data), len) != len)
-    mqttWriteFailed = true; // the remaining chunks must not wait again after a failed write
+  HaDiscoverySnapshot snapshot;
+  std::vector<HaComponent> components, removed;
+  size_t total = 0, done = 0;
+  unsigned long since = 0;
+  char piece[DISCOVERY_PIECE];
+};
+
+static void mqttDiscoveryDrop()
+{
+  delete discoverySend;
+  discoverySend = nullptr;
 }
 
-HaAnnounced haAnnounced; // the components of the last device discovery sent (haremoval.h)
+// Writes the next piece. False when there is nothing more to do: sent, or given up with the connection.
+static bool mqttDiscoveryPiece()
+{
+  DiscoverySend *d = discoverySend;
+  if (d == nullptr)
+    return false;
+  if (mqttWriteFailed || !client.connected())
+  {
+    mqttDiscoveryDrop(); // the connection goes with it: the next one starts with the discovery again
+    return false;
+  }
+  TextWindow window(d->piece, d->done, sizeof(d->piece));
+  size_t len = streamDeviceDiscoverySnapshot(
+      d->snapshot, [](void *ctx, const char *data, size_t n) { static_cast<TextWindow *>(ctx)->take(data, n); }, &window, &d->removed);
+  bool written = len == d->total && window.kept > 0; // another text than the one announced: not half of each
+  if (written)
+  {
+    discoveryWriting = true;
+    written = client.write(reinterpret_cast<const uint8_t *>(d->piece), window.kept) == window.kept;
+    discoveryWriting = false;
+  }
+  if (!written)
+  {
+    mqttWriteFailed = true; // the broker waits for the rest of a message: only a new connection ends that
+    mqttDiscoveryDrop();
+    return false;
+  }
+  d->done += window.kept;
+  if (d->done < d->total)
+    return true;
+  mqttSerial.printf("HA discovery sent in %lu ms\n", millis() - d->since);
+  haAnnounced.sent(d->components); // the next discovery leaves the removed ones out
+  mqttDiscovery.sent();
+  mqttDiscoveryDrop();
+  client.endPublish();
+  return false;
+}
+
+// Each pass of the main loop: some pieces, as long as the connection has room for them
+void mqttDiscoveryLoop()
+{
+  for (int i = 0; i < DISCOVERY_PIECES_A_PASS && mqttDiscoverySending(); i++)
+    if ((client.connected() && !mqttWriteFailed && !mqttFlowReady()) || !mqttDiscoveryPiece())
+      return;
+}
+
+// The rest at once, for a message that cannot wait
+static void mqttDiscoveryFinish()
+{
+  while (mqttDiscoveryPiece())
+  {
+  }
+}
 
 void publishHomeAssistantDeviceDiscovery()
 {
@@ -1065,10 +1142,15 @@ void publishHomeAssistantDeviceDiscovery()
   static unsigned long allocationFailedAt=0;
   if (allocationDeferred && millis()-allocationFailedAt<30000)
   {discoveryDirty=true;return;}
-  HaDiscoverySnapshot snapshot;
-  valuesLock();
-  bool copied=snapshot.capture(converter.activeLabels,converter.activeCount,haExtraLabels,haExtraCount,haDeviceModel);
-  valuesUnlock();
+  mqttDiscoveryFinish(); // one at a time
+  std::unique_ptr<DiscoverySend> d(new (std::nothrow) DiscoverySend);
+  bool copied=false;
+  if (d)
+  {
+    valuesLock();
+    copied=d->snapshot.capture(converter.activeLabels,converter.activeCount,haExtraLabels,haExtraCount,haDeviceModel);
+    valuesUnlock();
+  }
   if (!copied)
   {
     allocationDeferred=true;allocationFailedAt=millis();
@@ -1077,32 +1159,28 @@ void publishHomeAssistantDeviceDiscovery()
     return;
   }
   allocationDeferred=false;
-  const size_t count = snapshot.count;
+  const size_t count = d->snapshot.count;
   const char *topic = mqttTopics.cfgDevice;
   haBinaryAsNumber = config.binaryAsNumber; // binary sensors then read 1/0
-  const std::vector<HaComponent> components = haSnapshotComponents(snapshot);
-  const std::vector<HaComponent> removed = haAnnounced.removed(components);
+  d->components = haSnapshotComponents(d->snapshot);
+  d->removed = haAnnounced.removed(d->components);
 
   // First pass: compute the exact payload length, required up-front for the MQTT fixed header.
-  size_t payloadLen = streamDeviceDiscoverySnapshot(snapshot, nullptr, nullptr, &removed);
+  size_t payloadLen = streamDeviceDiscoverySnapshot(d->snapshot, nullptr, nullptr, &d->removed);
 
   mqttSerial.printf("Sending HA discovery: %u sensors, %u removed, %u bytes\n",
-                    (unsigned)(count + 5), (unsigned)removed.size(), (unsigned)payloadLen);
+                    (unsigned)(count + 5), (unsigned)d->removed.size(), (unsigned)payloadLen);
 
-  // Stream the payload directly to the socket. PubSubClient::write() writes straight to the
-  // TCP/TLS client, so the MQTT buffer only needs to hold the topic+header. This avoids the large
-  // contiguous setBufferSize() allocation that previously ran out of heap on bigger definitions.
+  // The payload goes in pieces, over the next passes of the main loop (mqttDiscoveryLoop). PubSubClient::write()
+  // writes straight to the TCP/TLS client, so the MQTT buffer only needs to hold the topic+header. This avoids the
+  // large contiguous setBufferSize() allocation that previously ran out of heap on bigger definitions.
   if (!client.beginPublish(topic, payloadLen, true))
   {
     mqttSerial.println("Error starting device discovery publish!");
     return;
   }
 
-  streamDeviceDiscoverySnapshot(snapshot, mqttDiscoverySink, &client, &removed);
-
-  if (client.endPublish() && !mqttWriteFailed)
-  {
-    haAnnounced.sent(components); // the next discovery leaves the removed ones out
-    mqttDiscovery.sent();
-  }
+  d->total = payloadLen;
+  d->since = millis();
+  discoverySend = d.release();
 }

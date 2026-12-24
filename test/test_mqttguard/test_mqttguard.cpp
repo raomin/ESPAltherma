@@ -1,3 +1,4 @@
+#include <string.h>
 #include <unity.h>
 
 #include "mqttguard.h"
@@ -198,9 +199,39 @@ void test_the_discovery_goes_at_once_until_the_broker_took_it_then_a_minute_afte
     TEST_ASSERT_TRUE(d.atOnce());
 }
 
+// The discovery's text, generated again for each piece in fragments of any size: the pieces put end to end are the text
+void test_a_text_sent_in_pieces_is_the_whole_text(void)
+{
+    char text[5000];
+    for (size_t i = 0; i < sizeof(text); i++)
+        text[i] = 'a' + (i * 7 + i / 26) % 26;
+    const size_t pieces[4] = {1400, 1, 977, 5000}, fragments[4] = {1, 13, 700, 5000};
+    for (size_t p : pieces)
+        for (size_t f : fragments)
+        {
+            char got[5000], piece[5000];
+            size_t done = 0, rounds = 0;
+            if (p == 1 && f == 1)
+                continue; // the same as the others, slowly
+            while (done < sizeof(text) && rounds++ < 6000)
+            {
+                TextWindow w(piece, done, p);
+                for (size_t at = 0; at < sizeof(text); at += f)
+                    w.take(text + at, at + f <= sizeof(text) ? f : sizeof(text) - at);
+                TEST_ASSERT_EQUAL(sizeof(text), w.at);
+                TEST_ASSERT_EQUAL(done + p <= sizeof(text) ? p : sizeof(text) - done, w.kept);
+                memcpy(got + done, piece, w.kept);
+                done += w.kept;
+            }
+            TEST_ASSERT_EQUAL(sizeof(text), done);
+            TEST_ASSERT_EQUAL_MEMORY(text, got, sizeof(text));
+        }
+}
+
 int main(int, char **)
 {
     UNITY_BEGIN();
+    RUN_TEST(test_a_text_sent_in_pieces_is_the_whole_text);
     RUN_TEST(test_the_messages_after_a_connection_go_one_a_pass_and_wait_for_room);
     RUN_TEST(test_a_new_connection_starts_its_messages_over);
     RUN_TEST(test_a_message_that_waits_is_not_counted_as_lost);

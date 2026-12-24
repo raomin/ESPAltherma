@@ -107,6 +107,30 @@ struct MqttSetup
   }
 };
 
+// One piece of a long text that is generated again for each piece: what falls in [from, from + size) is kept in
+// `out`. The discovery is sent that way: there is no room in memory for the whole of it, and a text generated
+// straight into the connection cannot stop in the middle to let the main loop go on.
+struct TextWindow
+{
+  char *out;
+  size_t from, size;
+  size_t at = 0, kept = 0; // read so far, and kept
+
+  TextWindow(char *out, size_t from, size_t size) : out(out), from(from), size(size) {}
+  void take(const char *data, size_t len)
+  {
+    size_t begin = from > at ? from - at : 0; // what of `data` comes before the window
+    if (begin < len && kept < size)
+    {
+      size_t n = len - begin < size - kept ? len - begin : size - kept;
+      for (size_t i = 0; i < n; i++)
+        out[kept + i] = data[begin + i];
+      kept += n;
+    }
+    at += len;
+  }
+};
+
 // The Home Assistant discovery is one message of tens of KB, retained by the broker. It was sent again at every
 // connection, so a link that had just failed got it first of all, and often failed again under it. The broker still
 // has it after a reconnection: it is sent again (a broker can lose what it kept) once the connection has held for a
