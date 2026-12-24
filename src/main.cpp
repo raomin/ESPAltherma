@@ -196,7 +196,8 @@ void handleScreen(){}
 void extraLoop()
 {
   LOOP_STAGE("MQTT receive");
-  client.loop();
+  if (!mqttDiscoverySending()) // it may answer, or send the keep-alive
+    client.loop();
   LOOP_STAGE("ArduinoOTA");
   ArduinoOTA.handle();
   while (busy)
@@ -1821,7 +1822,7 @@ void loop()
   webLoop();
   //The heat pump task does the querying, we publish its results
   extraLoop();
-  if (cycleReady && !webUpdateRunning()) // a poll under way when the upload began is published after it
+  if (cycleReady && !webUpdateRunning() && !mqttDiscoverySending()) // a poll under way when the upload began is published after it
   {
     cycleReady = false;
     LOOP_STAGE("publish values");

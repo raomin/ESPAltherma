@@ -86,6 +86,8 @@ void MQTTSerial::drain()
 {
     char chunk[LogRing::MAX_CHUNK + 1];
     size_t len;
+    if (mqttDiscoverySending())
+        return; // the lines wait in the queue for the end of that message
     while ((len = _ring.pop(chunk, sizeof(chunk))) > 0)
     {
 #if defined(ARDUINO_M5Stick_C) || defined(ARDUINO_M5Stack_Tough) || defined(ARDUINO_M5Stick_S3)

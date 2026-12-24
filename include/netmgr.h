@@ -446,7 +446,12 @@ void mqttLoop()
       netHistory(true, "MQTT: the broker stopped taking data, reconnecting");
     }
   }
-  if (mqttSetup.pending() && client.connected() && !mqttWriteFailed)
+  if (mqttDiscoverySending())
+  {
+    LOOP_STAGE("HA discovery");
+    mqttDiscoveryLoop();
+  }
+  if (mqttSetup.pending() && client.connected() && !mqttWriteFailed && !mqttDiscoverySending())
   {
     LOOP_STAGE("MQTT setup");
     mqttSetup.advance(SETUP_COUNT, mqttFlowReady, mqttSetupStep);

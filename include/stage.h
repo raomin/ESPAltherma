@@ -16,5 +16,6 @@ volatile bool mqttWriteFailed = false;
 
 // mqtt.h: whether a message that may be lost (a log line, the values of a poll) can be written now, see mqttguard.h
 bool mqttFlowOpen();
+bool mqttDiscoverySending(); // mqtt.h: a long message is on its way, in pieces, and nothing goes in its middle
 
 #endif
