@@ -3,9 +3,9 @@
 <hr/>
 
 <p align="center">
-<a href="https://travis-ci.com/raomin/ESPAltherma"><img src="https://app.travis-ci.com/raomin/ESPAltherma.svg?branch=main&status=passed" /></a>
+<a href="https://github.com/raomin/ESPAltherma/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/raomin/ESPAltherma/build.yml?branch=main&style=for-the-badge" /></a>
 &nbsp;
-<img src="https://img.shields.io/github/last-commit/raomin/ESPAltherma?style=for-the-badge" />
+<img src="https://img.shields.io/github/last-commit/raomin/ESPAltherma/main?style=for-the-badge" />
 &nbsp;
 <img src="https://img.shields.io/github/license/raomin/ESPAltherma?style=for-the-badge" />
 &nbsp;
@@ -16,356 +16,250 @@
 
 <hr/>
 
-> [!TIP]
-> **ESPAltherma 2 is in beta.** Install it from your browser with the [web installer](https://espaltherma.pages.dev/), with nothing to edit or compile: it detects your heat pump model, has its own web interface, and comes with a [Home Assistant dashboard](https://github.com/raomin/espaltherma-card). See the [beta branch](https://github.com/raomin/ESPAltherma/tree/beta) and tell us how it goes in the [discussions](https://github.com/raomin/ESPAltherma/discussions). This page documents the stable version, 1.x.
+**ESPAltherma turns an ESP32 board into a monitor for your Daikin Altherma heat pump.** It plugs on the diagnostic port of the unit and reads what the technician's tool reads: temperatures, flow, pressures, compressor, errors. Flash it from your browser, confirm your model, and your heat pump shows up in Home Assistant, with a live drawing of your installation. It works on the ROTEX and HOVAL Belaria units built on the Altherma too.
 
-<p><b>ESPAltherma</b> is a solution to monitor Daikin Altherma / ROTEX / HOVAL Belaria heat pump activity using just Arduino on an <b>ESP32</b> or <b>ESP8266</b> Microcontroller.</p>
+<p align="center"><b><a href="https://espaltherma.pages.dev/">➜ Install ESPAltherma from your browser</a></b></p>
 
-_If this project has any value for you, please consider [buying me a 🍺](https://www.buymeacoffee.com/raomin) or even better [sponsoring ESPAltherma](https://github.com/sponsors/raomin/)! I don't do this for money but it feels good to get some support! Thanks :)_ 
+<p align="center"><b><a href="https://espaltherma.pages.dev/demo/">➜ Or try it first: the live demo of the web interface, no board needed</a></b></p>
+
+![The home page of ESPAltherma](doc/images/dashboard.png)
+
+<p align="center"><img src="doc/images/phone-dark.png" width="300" alt="ESPAltherma on a phone, dark mode"></p>
+
+And in Home Assistant, with the [ESPAltherma card](https://github.com/raomin/espaltherma-card):
+
+![The ESPAltherma dashboard in Home Assistant](doc/images/ha-dashboard.jpg)
 
 ## Features
 
-  <ul style="list-style-position: inside;">
-    <li>Connects with the serial port of Altherma on port X10A.</li>
-    <li>Needs just an ESP32, no need for extra hardware. ESP8266 is also supported.</li>
-    <li>Queries the Altherma for selected values at defined interval.</li>
-    <li>Converts and formalizes all values in a JSON message sent over MQTT.</li>
-    <li>Easily integrates with Home Assistant's MQTT auto-discovery.</li>
-    <li>Supports update OverTheAir</li>
-    <li>Log messages in Serial + MQTT + Screen (m5StickC)</li>
-    <li>Optional: can control (on/off) your heat pump.</li>
-</ul>
+- **Installs from the browser**: no software to install, no file to edit, nothing to compile.
+- **Detects your heat pump** and reads its recommended values out of the box ([how it works](doc/how-it-works.md)).
+- **A web interface**: the live drawing, a setup wizard, the choice of values, diagnostics and updates. In English, French, German, Italian, Spanish and Dutch.
+- **Home Assistant** finds it by itself (MQTT discovery), with the sensor names in your language. Any other MQTT consumer works too.
+- **Energy and COP**: the heat produced, an estimate of the electricity, the COP and the compressor cycles of the day and, on many units, the lifetime counters the heat pump keeps itself.
+- **Controls** the heat pump as well: on/off through a relay, the Smart Grid inputs (relays too), and, on supported units, the hot water and leaving water targets and a power limit (experimental).
+- **Looks after itself**: it moves to your strongest Wi-Fi access point, tells you about new versions, goes back to the previous firmware when an update cannot get online, and keeps a history of what happened.
 
-## Preview
+Just an ESP32, no extra hardware. Wi-Fi, or wired Ethernet on the WT32-ETH01 and Olimex ESP32-PoE.
 
-![screenshot](doc/images/screenshot.png)
+## Supported heat pumps
 
-# Prerequisites
+Every Daikin Altherma with the serial diagnostic port, which is about all of them:
 
-## Hardware
+- **Altherma 3** (R32): the split units (EHV/EHB/EHVZ, ETV/ETB/ETVZ, EBV/EBB/EBVZ, EAV/EAB/EAVZ), the EBLA/EDLA monoblocs, the ECH2O tanks (EHSH/EHSX, ETSH/ETSX, EBSH/EBSX), the GEO ground source units, the 3 kW EHFH/EHFZ.
+- **Altherma LT** (R410A): EHVH/EHBH/EHVX/EHBX with an ERLQ outdoor unit, the EBLQ/EDLQ monoblocs, the Hybrid, the multi DHW tanks.
+- **Altherma HT** (EKHBRD hydrobox, read on its outdoor unit, [where it also catches the frames between the two](doc/diii.md), or on the hydrobox) and **Altherma 4** (EPSK), with some values missing on their port, see [Troubleshooting](doc/troubleshooting.md).
+- **Mini chillers** EWAA/EWYA and EWAQ/EWYQ.
+- **Older units** (around 2010 or before) speaking the older S protocol, including the ROTEX HPSU.
 
-- A Daikin Altherma or Daikin Altherma based heat pump (ROTEX, HOVAL Belaria...)
-- An ESP32 or ESP8266 *I recommend an ESP32, more precisely the M5StickC, it has an integrated display, a magnet, fits well next to the board and is properly isolated. But any ESP32 should work. A support is added for esp8266.*
-- 5 pins JST EH 2.5mm connector (or 4 Dupont wires M-F)
-
-## Software
-
-- [VSCode](https://code.visualstudio.com/)
-- [PlatformIO IDE](https://platformio.org/platformio-ide)
-
-*That's all!*
+The complete list is the [definitions](definitions) folder: one file per series. If yours is not there, ESPAltherma still reads it with the closest definition, and your report helps adding it (see [Step 3](#step-3-finishing-in-the-web-interface)). Daikin air conditioners also have a serial port, but with other protocols: ESPAltherma supports the Altherma one only.
 
 # Getting started
 
-## Step 1: Uploading the firmware
+## What you need
 
-1. Download the repository folder and open it in PlatformIO. 
+- A Daikin Altherma or Altherma-based heat pump (ROTEX, HOVAL Belaria...)
+- An ESP32. *I recommend an M5StickC (Plus, Plus2) or an M5StickS3: it has an integrated display, a magnet, fits well next to the board and is properly isolated. But any ESP32 of the list below works.* The ESP8266 is not supported anymore: keep [ESPAltherma 1.x](https://github.com/raomin/ESPAltherma/tree/v1) on it.
+- A 5 pin JST EH 2.5 mm connector (or 4 Dupont wires M-F)
+- A USB data cable (some cables only charge), and Chrome or Edge on a computer. 
 
-2. Optional - If you are using an **M5StickC** (or M5Stack), select the corresponding environment from the status bar:
-Click  ![end m5](doc/images/defaultenv.png) and select **env:M5StickC** on the top. The status bar should display ![end m5](doc/images/m5envv.png)
-For **M5StickCPlus** select **env:M5StickCPlus**
-If you are using an **ESP8266** select the `nodemcuv2` environment.
+*That's all!*
 
-3. Edit the file `src/setup.h` as follows:
-    - enter your wifi and mqtt settings
-    - select your RX TX GPIO pins connected to the X10A port. *The ESP32 has 3 serial ports. The first one, Serial0 is reserved for ESP<-USB->PC communication and ESP Altherma uses the Serial0 for logging (as any other project would do). So if you open the serial monitor on your PC, you'll see some debug from ESPAltherma. ESP32 can map any GPIO to the serial ports. Do NOT use the main Serial0 GPIOs RX0/TX0.* * The ESP8266 only has 1.5 Serial ports so it uses a software based serial driver. You can choose any pins, but some will stop you from being able to use the console*
+Supported boards: ESP32 DevKit (and most ESP32 boards), ESP32-C3, ESP32-C6 (experimental), ESP32-S3, M5StickC, M5StickC Plus, M5StickC Plus2, M5StickS3, M5Stack Tough, M5Stack Atom Lite, WT32-ETH01 and Olimex ESP32-PoE. The Atom Lite has no screen: its light breathes blue when all is well, amber when the broker or the heat pump does not answer, red while the board has no network.
 
-      For ESP32 try to stick to the RX2/TX2 of your board (probably GPIO16/GPIO17). **For M5StickC or M5StickCPlus, 26 and 36 will automatically be used if you selected the corresponding environment**. For ESP8266 pins 4 & 5 (D2 & D1 on the NodeMCUv2) are known to work well. 
+## Step 1: Installing the firmware
 
-    - uncomment the `#include` line corresponding to your heat pump. E.g.
-  
-    ```c++
-    ...
-    //#include "def/ALTHERMA(HPSU6_ULTRA).h"
-    #include "def/ALTHERMA(HYBRID).h" //<-- this one will be used. 
-    //#include "def/ALTHERMA(LT-D7_E_BML).h"
-    ...
-    ```
+1. Open the **[ESPAltherma web installer](https://espaltherma.pages.dev/)** in Chrome or Edge, on a computer.
+2. Choose your board.
+3. Plug the board into the computer with the USB cable and click **Install ESPAltherma**. Pick the serial port of your board in the list the browser shows, then confirm.
+4. When the installation is done, the installer asks for your Wi-Fi network: enter it. It then shows the address of ESPAltherma on your network.
 
-    *If you're not sure which one to take, choose the closest or Default.h. The only thing that could happen is that you would have missing values, null values or wrong label names.*
+![The ESPAltherma web installer](doc/images/installer.png)
 
-    **NEW!** *You can now select locale version of the value definition. French, German and Spanish are supported.*
-    Add the Language in the path. Eg for German:
+- *The board does not show up in the list?* Install the USB driver of your board (CP210x or CH340), and try another cable.
+- *Reinstalling on a board that already runs ESPAltherma 2* keeps its settings (Wi-Fi, MQTT, model, relays). Tick "Erase device" only to start from scratch.
+- *No Wi-Fi step* (the ESP32-S3 and C3 boards come back as a new USB device after the flash), *or the network changed later?* The board opens a WiFi setup network **ESPAltherma-XXXX** (password `espaltherma`): join it with your phone and follow the page that opens. If no page opens, go to http://192.168.4.1.
+- *WT32-ETH01:* it has no USB port. Flash it through a USB-serial adapter, with IO0 connected to GND while powering it up.
 
-    ```c++
-    ...
-    //#include "def/ALTHERMA(HPSU6_ULTRA).h"
-    #include "def/German/ALTHERMA(HYBRID).h" //<-- this one will be used. 
-    //#include "def/ALTHERMA(LT-D7_E_BML).h"
-    ...
-    ```
-
-4. Now open and edit the file you just uncommented, e.g. `include/def/ALTHERMA(HYBRID).h` (or the one under the language chosen) as follow:
-    Uncomment each line of the values you are interested in. *Try not to get everything as it will turn into a very big mqtt message*. 
-  
-    ```c++
-    ...
-    LabelDef labelDefs[] = {
-    //  {0x00,0,801,0,-1,"*Refrigerant type"},
-    {0x60,0,304,1,-1,"Data Enable/Disable"}, //<-- This value will be queried and reported
-    // {0x60,1,152,1,-1,"Indoor Unit Address"},
-    {0x60,2,315,1,-1,"I/U operation mode"}, //<-- This value will be queried and reported
-    {0x60,2,303,1,-1,"Thermostat ON/OFF"}, //<-- This value will be queried and reported
-    // {0x60,2,302,1,-1,"Freeze Protection"},
-    {0x60,2,301,1,-1,"Silent Mode"}, //<-- This value will be queried and reported
-    // {0x60,2,300,1,-1,"Freeze Protection for water piping"},
-    ...
-    ```
-    
-    A wiki page is available [here](https://github.com/raomin/ESPAltherma/wiki/Information-about-Values) where everyone can comment on the values and their definition.
-
-5. You're ready to go! Connect your ESP32/ESP8266 and click -> Upload! Or press `F1` and select -> `PlatformIO: Upload`
-
-## Step 2: Connecting to the Heat pump
+## Step 2: Connecting to the heat pump
 
 1. Turn OFF your heat pump at the circuit breaker.
 2. Unscrew your panel to access the main PCB of your unit.
-3. Localize the X10A connector on your the PCB. This is the serial port on the main PCB. If your installation include a bi-zone module, the X10A port is occupied with a connector to the Bi-Zone module. You should then connect to the X12A port on the bi-zone module. Pins are identical to the X10A.
+3. Locate the X10A connector on the PCB. This is the serial port on the main PCB. If your installation includes a bi-zone module, the X10A port is occupied with a connector to the Bi-Zone module. You should then connect to the X12A port on the bi-zone module. Pins are identical to the X10A.
 4. Using the 5 pin connector or 4 Dupont wires, connect the ESP as follows. Pay attention to the orientation of the socket.
-
-### Daikin Altherma 4 pin X10A Connection
 
 ![The X10A connector](doc/images/schematics.png)
 
 | X10A | ESP32 |
 | ---- | ----- |
 | 1-5V | 5V - VIN *Can supply voltage for the ESP :)* |
-| 2-TX | `RX_PIN` *Default GPIO 16. Prefer RX2 of your board.* |
-| 3-RX | `TX_PIN` *Default GPIO 17. Prefer TX2 of your board.* |
+| 2-TX | RX pin of your board (see below) |
+| 3-RX | TX pin of your board (see below) |
 | 4-NC | Not connected |
 | 5-GND | GND |
 
-> ESP `RX_PIN` and `TX_PIN` can be changed in `src/setup.h`. 
+The RX and TX pins of each board:
 
-### 8 pin X10A Connection
+| Board | RX (to X10A pin 2) | TX (to X10A pin 3) |
+| ----- | ------------------ | ------------------ |
+| ESP32 DevKit, ESP32-S3 | GPIO 16 | GPIO 17 |
+| ESP32-C3, ESP32-C6 | GPIO 4 | GPIO 5 |
+| M5StickC, M5StickC Plus, M5StickC Plus2 | G36 | G26 |
+| M5StickS3 | G44 (top header) | G43 (top header) |
+| M5Stack Tough | G36 (Port B) | G26 (Port B) |
+| M5Stack Atom Lite | G26 (Grove) | G32 (Grove) |
+| WT32-ETH01 | GPIO 5 (RXD) | GPIO 17 (TXD) |
+| Olimex ESP32-PoE | GPIO 36 (UEXT) | GPIO 4 (UEXT) |
 
-Some heat pumps (ROTEX) have an X10A port which connects differently:
+The Olimex ESP32-PoE takes its power from its Ethernet cable or USB, and its UEXT connector has no 5V pin: leave the 5V pin of the X10A unconnected, and connect the GND.
+
+> The pins can be changed later in the web interface (Settings → Heat pump connection).
+
+Once connected, it looks like this:
+
+![Wires on the X10A connector](doc/images/x10a.png)
+
+**ROTEX units** have an 8 pin X10A which connects differently: pin 1 (on the left in the picture) is +5V. Some users reported that the 5V from their ROTEX was not strong enough to power their ESP32. In this case, use a USB charger to power the ESP32; the 5V from the X10A is then not needed.
 
 ![](doc/images/rotexX10A.png)
 
-Pin 1 (on the left in the picture) is +5v. Some users reported that the 5V from their ROTEX was not strong enough to power their ESP32/ESP8266. In this case, use an USB charger to power the ESP32/ESP8266. The 5V from the X10A is then not needed.
+Whatever you do, **make sure you keep a wire connecting the GND of the ESP32 to the GND pin of the X10A (even if you power your ESP32 with a USB charger)!!**
 
-Whatever you do, **make sure you keep a wire connecting the GND of the ESP32/ESP8266 to the GND pin of the X10A (even if you power your ESP32/ESP8266 with a USB charger)!!**
+5. Cross check twice the connections and turn on your heat pump.
 
+## Step 3: Finishing in the web interface
 
-5. Cross check twice the connections and turn on your heat pump. Two new entities AlthermaSensor and AlthermaSwitch should appear in Home Assistant. AlthermaSensor holds the values as attributes.
+Open `http://espaltherma.local`, or the address shown by the installer (and on the screen of the M5). The **Setup** tab walks you through the rest.
 
-You can also monitor values and debug messages on your MQTT server:
+1. **Heat pump.** ESPAltherma reads the heat pump and detects its model. Check it and click **Confirm this model**. If several models match, pick yours; if yours is not proposed, choose it from the full list ("Not this one?"). Until you confirm, only the values every candidate model reads the same way are published.
 
-```bash
-$ mosquitto_sub -v -t "espaltherma/#"
-```
+    The **Help others get their heat pump recognised** box, ticked by default, sends one report when you confirm, and one after each firmware update so the versions in use are known: the identification codes of your unit, the readings taken during the detection, the model and the firmware version. The same box sends a short daily heartbeat (firmware version, board, model, hydro board software, uptime, and which optional features are on and working), so the firmware versions and features in use are known. It lets ESPAltherma recognise the next unit of the same model without asking its owner. No network, MQTT or personal data is sent (the site keeps the country and city the report comes from, not the IP address); **See exactly what is sent** shows the report, and [this page](https://espaltherma-telemetry.pages.dev/) explains how reports are used. Untick it to send nothing.
 
-or via Home Assistant Configuration->Integration->MQTT Configure->Listen to topic espaltherma/# -> Start Listening
+    ![Confirming the heat pump model](doc/images/setup-heatpump.png)
 
-## Step 3 (optional) - Controlling your Daikin Altherma heat pump
+2. **Home Assistant.** Click **Find my Home Assistant**: ESPAltherma looks for the MQTT broker on your network (usually the Mosquitto add-on of Home Assistant). Or enter its address, and a user and password if your broker needs one. **Test the connection**, then save. The sensors appear in Home Assistant automatically. No Home Assistant? **Use ESPAltherma on its own**: the readings stay on the web page, and a broker can be connected later.
 
-ESPAltherma cannot change the configuration values of the heat pump (see [FAQ](#faq)). However, ESPAltherma can control a relay on MQTT that can simulate an *external On Off thermostat*. Doing so allows to remotely turn on/off the heating function of your heat pump. A second relay can be used to trigger the cooling function.
+3. **Values.** The recommended values of your model are selected. Pick more (or less) in the **Values** tab, which also shows their current readings. *Try not to get everything: it would make a very big MQTT message.*
 
-Refer to the schematic map of your heat pump to see where to connect *external On Off thermostat*.
+Everything is configured at runtime and kept across updates.
 
-Adding this will take priority on your thermostat. ESPAltherma will turn the heating on/off ; the thermostat will be in standby.
+**The admin password.** Without one, whatever reaches the web interface can change the settings, the firmware, the relays and the targets: a device of your network, a web page that a browser of your network is led to (it can be made to talk to the board), or someone within radio range once the board has been without its network for two minutes and opens its setup network, whose password is public. With an admin password, set in Settings → This device, each of these changes asks for the user name `admin` and that password; the readings stay visible without it. Set one if you share your network, or if you would rather not rely on it. A forgotten password is cleared by installing again from the web installer with "Erase device" ticked, which clears every other setting too.
 
-Note: I resoldered the J1 jumper that was cut when installing my digital thermostat (not sure if it is needed) and configured my *type of thermostat* as *External thermostat* 
+# Controlling the heat pump
 
-Once installed the setup looks like this:
+Monitoring is the main job, but ESPAltherma can also act on the heat pump:
+
+| What | How | In Home Assistant |
+| ---- | --- | ----------------- |
+| Turn the heating on and off | a relay on the *external thermostat* contact of the unit | `switch.altherma`, or a climate entity built on it |
+| Smart Grid modes | two relays on the SG1 and SG2 contacts | the `Smart Grid` select |
+| Stop the heat pump | the safety relay | `Altherma Safety` |
+| Hot water and leaving water targets (experimental) | written through the diagnostic port, on supported units | two number entities |
+| Power limit (experimental) | the installer's power limitation settings, written through the diagnostic port | a number entity in kW or A, and a switch |
+
+Why not more? The settings you see on the user interface of the heat pump (the setpoints, the schedules, the curves) belong to that interface: it re-sends them to the hydro board every second, so anything written through the diagnostic port is overwritten at once. The relays act on the unit's own contacts instead, and the targets use the one case where the hydro board decides by itself (a weather-dependent setpoint). Everything else stays out of reach, see the [FAQ](#faq).
+
+## On/off: the thermostat relay
+
+A relay driven by ESPAltherma, wired as an *external On/Off thermostat*, lets you turn the heating of your heat pump on and off remotely. Connect the relay to a free GPIO of the ESP32 and set it in **Settings → Relays** (with the level that activates your relay). The switch `switch.altherma` then appears in Home Assistant; the MQTT topic is `espaltherma/POWER` (`ON` / `OFF`).
+
+Refer to the schematic map of your heat pump to see where to connect the *external On Off thermostat*, and set the *type of thermostat* to *External thermostat* on the unit. The relay then takes priority over your thermostat, which goes to standby. On a ROTEX this connects to J16 pins 1 and 2, with RT switched ON in the Connection menu: heating is ON while the pins are connected, so use the NC (normally closed) contact of the relay.
+
+Once installed, the setup looks like this (other users' installations are shown [in this issue](/../../issues/17)):
 
 ![](doc/images/installation.png)
 
-Other users installations are described [in this issue](/../../issues/17).
+To drive it from a room temperature, declare a climate entity on the switch: see [Home Assistant](doc/home-assistant.md#a-climate-entity). More notes in [the details](doc/control.md#the-thermostat-relay).
 
-On a Rotex this would connect to J16 Pin 1 and 2. Note: RT needs to be switched ON in the heatpump Connection menu. Heating will be ON if pins are connected, else no heating, so connect to the NC (normally closed) of the relay. 
+## Cooling: a second relay
 
-## Step 4 (optional) - Smart grid features
-ESPaltherma can also integrate with SG-Ready options of your heat pump. To do so, uncomment and configure `PIN_SG1` and `PIN_SG2` in `src/setup.h` and send one of the allowed values (0..3) to MQTT channel `espaltherma/sg/set`. Current SG mode will be available in `espaltherma/sg/state`.
+A reversible unit has two inputs on its external thermostat connection, one that asks for heating and one that asks for cooling. A second relay on the cooling input lets you ask for cooling the same way: set its pin in **Settings → Relays** (*Cooling relay pin*). The switch `switch.altherma_cooling` then appears in Home Assistant; the MQTT topic is `espaltherma/COOL` (`ON` / `OFF`), the state is on `espaltherma/COOL_STATE`.
 
-Of course, you will need to use 2 more relays to open/close SG1 and SG2 contacts of your heat pump. These default to G32 and G33, which on the M5StickCPlus is from the header next to the USB C port (not the DuPont connectors you used before).
+The two relays are never closed together: switching one on releases the other first. The unit must take its heating and cooling requests from these two inputs, which is an installer setting: see [the details](doc/control.md#cooling-a-second-relay).
 
-I found that using 5V supply pin of X10A provides enough power for my ESP32 and both relays, but your mileage may vary.
+## Smart Grid
 
-On a Rotex SG1 and SG2 contacts are located in J8 connector, pin 5-6 (Smart Grid) and 11-12 (EVU) respectively.
+ESPAltherma can drive the SG-Ready inputs of your heat pump. Set the pins of the SG1 and SG2 relays in **Settings → Relays**, then send one of the values 0 to 3 to the MQTT topic `espaltherma/sg/set`, or use the `Smart Grid` select in Home Assistant. The current mode is published on `espaltherma/sg/state`.
 
-Once configured and connected, your heat pump will work like this:
+To return to normal operation if your automation stops sending, set **SG timeout (seconds)** in **Settings → Relays**. Resend the current command before the timeout, with MQTT retain disabled. The default of `0` keeps the mode until the next command or board restart. See [Smart Grid timeout](doc/control.md#smart-grid-timeout) for an example.
 
-| sg/set value| SG1   | SG2   | SG-Mode              | Working mode | Typical result |
-| ----------- | ----- | ----- | -------------------- | ------------ | -------------- |
-| 0           | open  | open  | 0 - normal operation | normal working mode        | HP works like if SG features are disabled/not used |
-| 1           | open  | close | 1 - Forced OFF       | Hp is forced OFF           | Heating and DHW will be turned OFF - *Beware that your comfort may be negatively affected by this working mode* |
-| 2           | close | open  | 2 - Recommended ON   | Hp is recommended to be ON | HP will increase DHW setpoint as well as LW setpoint (documentation says +5 °C, but my tests actually show +6 °C) |
-| 3           | close | close | 3 - Force ON         | Hp is forced ON            | HP will increase DHW setpoint and will use its full power to heat DHW (to 70 °C) |
-  
-*Note that In SG3 mode your HP will really be power hungry so make sure to enable it only when electricity cost is low (ideally free) or be prepared to get a high bill!*
-  
-Depending on your HP model, SG3 might be configurable in "ECO mode", "Normal mode" or "Comfort mode". The mode can be set using the specialist code Main Menu > Settings > Input/Output.
+You need two relays to open and close the SG1 and SG2 contacts of your heat pump. On the M5StickC, M5StickC Plus and Plus2, use the Grove port next to the USB-C connector: **Smart Grid pin 1 = 32**, **pin 2 = 33**. The M5Stack relay units switch on a high signal: keep *Smart Grid relays active high* ticked. On other boards, any two free GPIOs, not the X10A ones. I found that the 5V supply pin of X10A provides enough power for my ESP32 and both relays, but your mileage may vary.
 
-| SG-Mode | Description |
-| ------- | ----------- |
-| Comfort mode | Increase of the hot water set temperature by 5 K. |
-| Normal mode | Increase of flow set temperature by 2 K and hot water set temperature by 5 K. |
-| ECO mode | Increase the flow set temperature by 5 K and hot water set temperature by 7 K. |
+| sg/set | SG1 | SG2 | SG mode | What the heat pump does |
+| ------ | --- | --- | ------- | ----------------------- |
+| 0 | open | open | Normal operation | Works as if Smart Grid was not used |
+| 1 | open | closed | Forced OFF | Heating and hot water are turned off. *Beware that your comfort may be negatively affected by this mode* |
+| 2 | closed | open | Recommended ON | Raises the hot water and leaving water setpoints (the documentation says +5 °C, my tests show +6 °C) |
+| 3 | closed | closed | Forced ON | Raises the hot water setpoint and uses full power to heat the tank (to 70 °C) |
 
-Note: Smart Grid needs to be switched ON in the heatpump configuration menu, otherwise SG1 and SG2 contacts are not evaluated.
+*In mode 3 your heat pump will really be power hungry, so enable it only when electricity is cheap (ideally free), or be prepared for a high bill!* Smart Grid must be switched ON in the configuration menu of the heat pump, otherwise the contacts are not evaluated; the behaviour of mode 3 (ECO, Normal or Comfort) is set there too, and the ROTEX pins are in [the details](doc/control.md#smart-grid).
 
-# Troubleshooting
+## The safety relay
 
-## Specific issues with M5
+A third relay can stop the heat pump, for instance wired to a safety contact of your installation. Set its pin in **Settings → Relays**; it appears as `Altherma Safety` in Home Assistant (topic `espaltherma/SAFETY`, `1` stops the heat pump, `0` releases it).
 
-- If, when using an M5StickC (or M5Stack), the ESP32 is unresponsive, upload fails etc. Make sure that you change the ![default env on pio](doc/images/defaultenv.png) environment to ![end m5](doc/images/m5envv.png) on the status bar. Otherwise the default serial port in setup.h conflicts with the PSRAM of M5.
+## Power limit (experimental)
 
-## Generic issues
+The heat pump can be capped at a power (kW) or a current (A), the kind the installer set in the unit: ESPAltherma writes the installer's "power limitation" settings in the hydro board's working memory, continuous mode and limit 1, and the unit applies them within a cycle. For solar surplus or dynamic tariffs. Tick **Power limit** under **Settings → Experimental**: the home page gets a *Power limit* card, Home Assistant a `Power limit` number entity in the unit's kind and a `Power limit on` switch; on MQTT, a value on `espaltherma/power_limit/set` and `ON`/`OFF` on `espaltherma/power_limit/on/set`. Nothing is written in the unit's memory: a restart of the heat pump brings its own settings back, and ESPAltherma applies the limit again within two minutes. Under the compressor's minimum the unit stops it instead of running below, so the value has a floor (1 kW or 4 A). A limit that is too low for a cold start, or lower than the backup heater's step, can leave the unit without heat and without an error ([measured on a unit](doc/control.md#power-limit)): the card, the entity's `blocked` attribute and the event history say when heat is asked for under a limit and the compressor has not started for 15 minutes. It works on most of the hydro board softwares of the targets below: used on units with 18002904, 17014002, 20002203, 20007903 and 22009C02, awaiting a first report on the others. On 17014004, 66F2 and 9652, and on the boards ESPAltherma does not know, the card says "not available".
 
-Possible generic issues could be: improper wifi signal, unsupported protocol, unsupported GPIOs for Serial (stick to default RX2/TX2).
+## Hot water and leaving water targets (experimental)
 
-ESPAltherma generates logs on the main serial port (USB) and on the screen of the M5. Connect to the ESP32 and open the serial monitor on Platformio.
+When a setpoint is *weather dependent*, the hydro board of the heat pump computes the target itself from its own curve, and ESPAltherma can write the wanted target into that curve: it holds whatever the weather, applies within a second, and is saved in the unit. This works for the hot water tank and for the leaving water of the main zone (the water sent to the floor or the radiators).
 
-ESPAltherma also generates logs on MQTT. If Wifi and MQTT is not the issue, look at the logs on the topic `espaltherma/log`. You can see them on Home Assistant through  Configuration -> Integration -> MQTT -> Config -> Listen to a topic. 
+1. On the user interface of the heat pump, set the tank setpoint mode, or the leaving water setpoint mode of the main zone, to *weather dependent* ("loi d'eau" on a French interface).
+2. In ESPAltherma, tick the corresponding box under **Settings → Experimental**.
+3. The home page shows a *Hot water target* or *Leaving water target* card with the current target and the allowed range (the unit's own limits). Home Assistant gets a `Hot water target` and a `Leaving water target` number entity, with the MQTT topics `espaltherma/dhw_target/set` and `espaltherma/lwt_target/set`.
+4. For a target that changes often (an automation following the price or the solar surplus), tick **Keep the targets in the unit's working memory only**: the unit's memory is never written, ESPAltherma holds the target in its RAM and writes it again after a restart of the heat pump. It also lets the leaving water target go up to the unit's own maximum instead of the 45 °C the interface allows for the mild point of the curve.
+5. To give the unit its own curve back, click **Restore the unit's curve** on the card (ESPAltherma remembers the two points it found before its first write), press the matching button entity in Home Assistant, or send `restore` to the same MQTT topic.
 
-## Logs show 'Timeout on register' with value 0x15 0xea or 'Error 0x15 0xEA returned from HP'
+The addresses written depend on the software of the hydro board, read from the unit at start: only the versions whose addresses are known are accepted, nothing is written on any other. Known so far: 18002904 (tested on a unit), 17014002, 17014004, 20002203, 20007902, 20017701, 20017702 and 20017705 (the leaving water target confirmed by their owners), and 17014006, 17019A04, 20002202, 20007903, 20007904, 20017704 and 22009C02 (from the boards' software, or an owner's memory dump for 20002202, awaiting a first report each), 76F2 (the EHVH/EHVX/EHBH/EHBX CB series of 2014-2017, its addresses read back on an owner's unit), 66F2 (the ground-source EGSQH GEO2 of the same years, from an owner's memory dumps, awaiting a first report), 9652 (the 4-8 kW EHV/EHB D boards on their first software, from an owner's memory dumps, awaiting a first report) and 9051 (the Altherma Hybrid EHYHBH/EHYHBX, from an owner's memory dumps, both targets confirmed on that unit). If the card says "not available", please open an issue with the software version it shows and two memory dumps from the Diagnostics tab (*Memory read*, the ranges 0x0800-0x2FFF and 0x3000-0x5FFF): that is where the addresses of your software are found. What the thermostat really aims for, the hysteresis, and the other things to know are in [the details](doc/control.md#hot-water-and-leaving-water-targets).
 
-`0x15 0xea` is the reply from the heatpump to say it does not understand the protocol.
-If you have an older Altherma heat pump (around 2010 or before) it is probably using the older S protocol.
-To activate it, at the end of `setup.h` change `#define PROTOCOL 'I'` to `#define PROTOCOL 'S'`
-Also select the `def/PROTOCOL_S_ROTEX.h` or `def/PROTOCOL_S.h` definition file.
+# Home Assistant
 
-## Logs show 'Time out! Check connection' 'Wrong CRC on registry...'
-
-This means that the communication is wrong. Usual suspects: 
-
-1. Un-conected GND: whatever you do, the GND of the ESP should always be connected to the GND of the Altherma. So, if you power your ESP with a USB charger (or your computer), make sure you also connect the GND from the ESP to your GND of the Altherma.
-2. If not GND, then it's alway the Dupont cable. A faulty dupont cable is a VERY COMMON cause of issue. You can have a perfectly looking cable, they are not the best to do connection on the X10A connector (although much more common than an EH JST 5pin). So, change your cable. You can also use a common 2.54 female long header, plug it to the X10A connector and then your dupont cable to the long pins of the header.
-![pic of header](doc/images/header.png)
-
-## Note on voltage
-
-The serial port of X10A is TTL 5V, where the ESP32 is 3.3V. Your ESP32 might not be 5V tolerant. If you want to play it safe, you should use a level shifter to convert Daikin TX - RX ESP line from 5V to 3.3V.
-
-In practice, I had no problem connecting an ESP32 without level shifters. I also had no issue powering the ESP32 from the 5V line of the X10A. On my Daikin Altherma, 5V is provided by a 7805 with a massive heat sink, plus, there are not many clients for it on the board and the ESPAltherma running on my ESP32 consumes 70ma.
-
-Some users reported that a ROTEX did not have a stable 5v that could be used to power the ESP32. If so, you would need to rely on an external 5V power supply (eg a regular USB charger) to power the ESP32.
-
-If you are using an M5StickC you can select the PlatformIO env:m5stickc (or env_m5stickcplus for that version), then ESPAltherna will also report on the voltage and consumption of the M5StickC in the reported values.
-
-# Integrating with Home Assistant
-
-ESPAltherma integrates easily with Home Assistant using [MQTT Discovery](https://www.home-assistant.io/integrations/mqtt/#mqtt-discovery).
-
-On succesful startup, ESPAltherma will generate one distinct device "Daikin Altherma via ESPAltherma" and two entities under the device "ESPAltherma" under the MQTT integration in Home Assistant:
+Once the MQTT broker is set ([Step 3](#step-3-finishing-in-the-web-interface)), Home Assistant creates a device "Daikin Altherma via ESPAltherma" with the values you selected, and an "ESPAltherma" device with the relays and the raw `sensor.althermasensors`. The entity IDs are built from the English labels (`sensor.espaltherma_discharge_pipe_tempr2t`), whatever the language of the names.
 
 ![](doc/images/mqtt-devices.png)
 
-The "Daikin Altherma via ESPAltherma" device will contain all sensors you've uncommented from your definition file, while the "ESPAltherma" device will contain two more low-level entities:
+The unit's own model name, as on its name plate (`EHBX08EF6V`), is read from the start of the hydro board's memory where its software keeps it there (the 2020 softwares do; the 2017-2018 ones hold zeros at that place): it shows in the header of the web page, as the model of the Home Assistant device, and as the diagnostic `Unit model` (an MQTT attribute of the same name). The survey carries it too, and when a board's AS number lists the definitions of several capacities, the capacity in the name picks the definition.
 
-![](doc/images/haentities.png)
-
-- `sensor.althermasensors` holds the sensor values as attributes.
-- `switch.altherma` activates the relay connected to the `PIN_THERM`
-
-## Device Discovery
-
-ESPAltherma will generate a device discovery JSON and publish that to MQTT topic `homeassistant/device/espaltherma-mqtt-discovery/config` for Home Assistant to pick up. The software will attempt to make the devices as specific to their unit as possible. Other characteristics:
-
-- Their name will be the label name as defined in the , e.g. "Discharge pipe temp.(R2T)"
-- Their entity ID will be `sensor.espaltherma_` followed by a lowercase, alphanumeric only conversion of their labels with spaces replaced by underscores. For example: "Discharge pipe temp.(R2T)" becomes `discharge_pipe_tempr2t`.
-
-To clear the configuration, for example after adding or removing some sensor, publish an empty, retained message to `homeassistant/device/espaltherma-mqtt-discovery/config`.
-
-## Declaring sensor entities
-
-The discovery shown above will create all sensor entities for you, but it's still possible to create your own sensors as before, for example when you need custom conversions or calculations.
-
-In Home Assistant, all values reported by ESPAltherma are `attribute`s of the `entity` sensor.althermasensors.
-
-![](doc/images/attribs.png)
-
-If you want to integrate specific `attribute`s in graphs, gauge etc. you need to declare them as `sensor`s using `template` in your `configuration.yaml`. See [HA doc on Template](https://www.home-assistant.io/integrations/template/).
-
-Eg. this template declares the 2 operation modes as entities, the DHW tank temperature and the current of the primary inverter:
+The [ESPAltherma card](https://github.com/raomin/espaltherma-card) brings the live drawing of the web page to Home Assistant, and builds a whole dashboard with the drawing, your thermostat, the key values and their history. Install it with HACS (custom repository `https://github.com/raomin/espaltherma-card`, type *Dashboard*), then create a dashboard whose configuration is just:
 
 ```yaml
-template:
-  - unique_id: "espaltherma"  # will be prefixed to all unique IDs
-    sensor:
-    - name: "Operation mode"
-      unique_id: "operation"
-      state: "{{ state_attr('sensor.althermasensors','Operation Mode') }}"
-    - name: "Indoor Operation mode"
-      unique_id: "iuoperation"
-      state: "{{ state_attr('sensor.althermasensors','I/U operation mode') }}"
-    - name: "DHW Temp"
-      unique_id: "dhw"
-      state: "{{ state_attr('sensor.althermasensors','DHW tank temp. (R5T)') }}"
-      device_class: temperature
-      state_class: measurement
-      unit_of_measurement: '°C'
-    - name: "Inverter primary current"
-      unique_id: "inv_primary_current"
-      state: "{{ state_attr('sensor.althermasensors','INV primary current (A)') }}"
-      unit_of_measurement: 'A'
-      device_class: current
-      state_class: measurement
+strategy:
+  type: custom:espaltherma
 ```
 
-After restarting Home Assistant, these entities can be added to an history card:
+The rest is in [doc/home-assistant.md](doc/home-assistant.md): the discovery details and how to clear it, a climate entity on the thermostat relay, calculating the COP, the MQTT topics, one topic per value for OpenHAB and the like, and two boards on one broker.
 
-![](doc/images/historycard.png)
+Where the hydro board is mapped for it, the unit's own counters come along, read once a minute and published as lifetime totals: the heat produced since the installation (`Unit meter: Heat produced (kWh)`, the interface's energy data), the compressor hours in space heating, cooling and hot water, the pump hours and the compressor starts (`Unit meter: …`, the interface's operating hours). On 20002203 also the heat produced and the electricity used in each mode, the backup heater apart (`Unit meter: Heat produced, space heating (kWh)`, `Unit meter: Electricity used, hot water (kWh)` and so on), which give the unit's own COP. Mapped on every hydro board software ESPAltherma knows the targets of, on 19016505 and 23015103, and on the Altherma Hybrid (9051); checked against the interface on 17014002, 17014004, 18002904, 20002203, 20007902, 20007903 and 9051, the others await a first comparison. On the Altherma Hybrid the gas boiler comes with them: its operating hours in space heating and in hot water (`Unit meter: Boiler hours, …`), and the water pressure it measures, as `Boiler water pressure (bar)`. The registries' own "Water pressure" reads 0 on that unit, and the home page shows the boiler's in its place (see [the details](doc/control.md#the-water-pressure-of-the-altherma-hybrid)). What is known of the 20002203 board's memory: [doc/memory-20002203.md](doc/memory-20002203.md).
 
-## A Climate entity
+# Updating
 
-To control heating through the On/Off switch, declare a Climate (aka thermostat) entity monitoring a temperature sensor.
+In **System → Firmware update**, click **Check for an update**: your browser looks for a newer release on the installer's site, downloads the file of your board and sends it to the board. The board also looks once a day on its own, reading the same file: a newer release shows as a notice on the home page and as a **Firmware** update entity in Home Assistant (Settings → Updates), which the ESPAltherma card mentions too. Nothing is installed by itself; untick the box under the button to stop the daily check. Without Internet access from the browser, upload the `-ota.bin` file of your board from the [latest release](https://github.com/raomin/ESPAltherma/releases) instead. Either way, if the new version cannot get back online, the board goes back to the previous one by itself. Running the [web installer](https://espaltherma.pages.dev/) again over USB works too, and keeps the settings.
 
-```yaml
-climate:
-  - platform: generic_thermostat
-    name: Altherma
-    heater: switch.altherma
-    target_sensor: sensor.temproom1
-    min_temp: 15
-    max_temp: 25
-    cold_tolerance: 0.5
-    hot_tolerance: 0.5
-    min_cycle_duration:
-      minutes: 30
-    away_temp: 15
-    precision: 0.1
-```
+You can also [build it yourself](doc/building.md) with PlatformIO.
 
-Then, add a Thermostat card somewhere:
+# Troubleshooting
 
-![ha thermostat](doc/images/thermostat.png)
+The **Diagnostics** tab of the web interface shows the event history (restarts and their cause, network drops, dated), the heat pump survey and the log. The log is also published on the MQTT topic `espaltherma/log`, and printed on the USB serial port (115200 bauds).
 
-## Calculating COP
+**No heat pump answered, 'Time out! Check connection', 'Wrong CRC on registry...'**: the communication is wrong. Usual suspects, in order: an un-connected GND (whatever you do, the GND of the ESP should always be connected to the GND of the Altherma, even when the ESP is powered by USB); a faulty Dupont cable, a VERY COMMON cause, so change it; RX and TX swapped, or other pins than the ones set in Settings → Heat pump connection. Once fixed, click **Detect again** in Setup → Heat pump.
 
-The information returned by ESPAltherma allows to calculate the coefficient of performance (COP). It is the ratio of the heat delivered by your heat pump to the energy consumed by it.
+More in [doc/troubleshooting.md](doc/troubleshooting.md): the board restarting or dropping off the network, the note on the 5V and 3.3V levels, and what to expect on the older S protocol units, the Altherma 4 and the Altherma HT.
 
-When put in terms of ESPAltherma variables, the COP can be define as a sensor like this in the `sensor:` section of Home Assistant:
+# Coming from ESPAltherma 1.x
 
-```yaml
-    - name: "COP"
-      unique_id: "espaltherma_cop"
-      unit_of_measurement: 'COP'
-      state: "{% if is_state_attr('sensor.althermasensors','Operation Mode', 'Heating') and is_state_attr('sensor.althermasensors','Freeze Protection', 'OFF')  %} 
-{{ 
-  ((state_attr('sensor.althermasensors','Flow sensor (l/min)')| float * 0.06 * 1.16 * (state_attr('sensor.althermasensors','Leaving water temp. before BUH (R1T)') | float - state_attr('sensor.althermasensors','Inlet water temp.(R4T)')|float) )
-    /
-  (state_attr('sensor.althermasensors','INV primary current (A)') | float * state_attr('sensor.althermasensors','Voltage (N-phase) (V)')|float / 1000))
-  |round(2)
-}}
-{% else %} 0 {%endif%}"
-```
+Install ESPAltherma 2 with the web installer, over USB: your `setup.h` is not read anymore, everything is entered in the web interface. If you used an English definition file, Home Assistant keeps the same device and entity IDs, so your history, dashboards and automations keep working for the values you select again (except the error and thermostat values, now told apart between the outdoor and the indoor unit). If you used a translated one, the entity IDs change: [doc/upgrading-from-1.x.md](doc/upgrading-from-1.x.md) explains what to do. ESPAltherma 1.x stays on the [v1 branch](https://github.com/raomin/ESPAltherma/tree/v1): if you build it from a clone of this repository, switch that clone to `v1`, since `main` is now ESPAltherma 2.
 
 # FAQ
 
 ## Great! I can now monitor my heat pump! Can I change the configuration values too?
 
-Not directly. It might be possible to change registry values using the serial port but I'm not aware of this. If you know, comment on [the dedicated issue](https://github.com/raomin/ESPAltherma/issues/1).
-
-However, ESPAltherma, supports an extra GPIO to control a relay that you can plug as *external On/Off thermostat*. See [**Controlling your Daikin Altherma heat pump**](#step-3-optional---controling-your-daikin-altherma-heat-pump).
-
-If you want to configure your heat pump using an arduino, you can interact with the P1P2 serial protocol (the one of the digital thermostats) using the [nice work on P1P2Serial](https://github.com/Arnold-n/P1P2Serial) of Arnold Niessen.
+Mostly not: the user interface of the heat pump owns the setpoints it shows and re-sends them every second, so the diagnostic port cannot change them. ESPAltherma goes around it where it can: the [thermostat relay, the Smart Grid inputs and the targets](#controlling-the-heat-pump). The dedicated issue is [#1](https://github.com/raomin/ESPAltherma/issues/1). If you want to configure your heat pump from a microcontroller, you can interact with the P1P2 serial protocol (the one of the digital thermostats) using the [nice work on P1P2Serial](https://github.com/Arnold-n/P1P2Serial) of Arnold Niessen.
 
 ## Where can I get more info on the protocol used?
 
-It took quite some time to reverse engineer the protocol. If you're interested, I documented my findings [here](doc/Daikin%20I%20protocol.md).
+It took quite some time to reverse engineer the protocol. If you're interested, I documented my findings [here](doc/Daikin%20I%20protocol.md), and [how ESPAltherma tells the models apart](doc/how-it-works.md).
 
 ## Is it safe? Can I break my machine?
 
@@ -377,51 +271,17 @@ Of course you can probably achieve the same with the BRP069A62 adapter. However,
 
 ## I selected a value but it is always returning 0 (or OFF)
 
-The definition files contains values for a range of product. It is possible that some of the values are not implemented in your specific heat pump.
-
-If it says 'conv XXX not avail.' it is that I did not implement this specific conversion of value. If you need this value, create an issue and I'll implement it.
+The definitions contain values for a range of products. It is possible that some of the values are not implemented in your specific heat pump. The Values tab shows the current reading of each value: use it to see which ones your unit really reports. If it says 'conv XXX not avail.' it is that I did not implement this specific conversion of value. If you need this value, create an issue and I'll implement it.
 
 ## What is the meaning of this value?
 
-Some times the names of the values can be cryptic. Sometimes, the names are more informative on other models: You can look for the registry in other model this can give you a hint. Eg.: One one file `0x62,15` is `"Pressure sensor"` => on the other `0x62,15` is `"Refrigerant pressure sensor"`.
+Some times the names of the values can be cryptic. Sometimes, the names are more informative on other models: you can look for the registry in another model's definition, this can give you a hint. Eg.: in one file `0x62,15` is `"Pressure sensor"`, in another `0x62,15` is `"Refrigerant pressure sensor"`. I'm not an expert in heat pumps, so I don't understand all possible values. Collectively however, I'm sure that we can understand a lot: [a page in the WIKI](https://github.com/raomin/ESPAltherma/wiki/Information-about-Values) collects comments on the values, add yours!
 
-I'm not an expert in heat pump, so I don't understand all possible values. Collectively however, I'm sure that we can understand a lot.
-
-I created [a page in the WIKI](https://github.com/raomin/ESPAltherma/wiki/Information-about-Values). You can add your comments on the register values and suggest possible better names!
-
-## My Daikin heat pump is not an Daikin Altherma. Can I still control it?
-
-No, ESPAltherma supports only Altherma protocol. Other (AC only) units also have a serial port but using other protocols that would require extra reverse engineering to be implemented.
-
-## How can I update ESPAltherma remotely?
-
-Yes! ESPAltherma source code is upgraded often. Your ESPAltherma can be updated Over-The-Air without having to unplug it from the heat pump:
-
-1. Download the updated code from the repository (or pull new changes) and report your configuration.
-2. Open platformio.ini and uncomment the following line on your specific environment:
-
-```ini
-upload_port = ESPAltherma.local
-```
-
-With this parameter, the upload will happen over wifi. Note: your local firewall should allow incoming connection ; also, it can fail from time to time, if it happens just relaunch update.
-
-## I'm using OpenHAB (or others) can I get the values in separated MQTT topics?
-
-Yes, ESPAltherma now supports sending each value to a specific topic in addition to sending a complete JSON on the main topic.
-To activate this specific feature uncomment the following lines from `src/setup.h`
-
-```c++
-//Uncomment this if you want to activate the One Value <-> One Topic mode. Each value will be sent to a specific topic below 
-#define ONEVAL_ONETOPIC
-#define MQTT_OneTopic "espaltherma/OneATTR/" //Keep the ending "/" !!
-```
-
-Now each value will be published in `espaltherma/OneATTR/[valuename]` eg `espaltherma/OneATTR/Boiler Heating Target Temp.`
-
-## How can I contribute?
+# Contributing
 
 Every contribution to this project is highly appreciated! Don't fear to create issues to report possible bugs or feature request. Pull requests which enhance or fix ESPAltherma are also greatly appreciated for everybody!
+
+The values of each heat pump model are described in the definition files of the [definitions](definitions) folder. The firmware's catalog of models is generated from them when building (`scripts/gen_catalog.py`).
 
 If this project is useful to you, and if you want, <b>[you can buy me a beer](https://www.buymeacoffee.com/raomin)</b>! It feels good and really helps improving ESPAltherma. Thanks :)
 
