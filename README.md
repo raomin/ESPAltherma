@@ -17,7 +17,7 @@
 <hr/>
 
 > [!TIP]
-> **ESPAltherma 2 is in beta.** Install it from your browser with the [web installer](https://espaltherma.pages.dev/), with nothing to edit or compile: it detects your heat pump model, has its own web interface, and comes with a [Home Assistant dashboard](https://github.com/raomin/espaltherma-card). See the [beta branch](https://github.com/raomin/ESPAltherma/tree/beta) and tell us how it goes in the [discussions](https://github.com/raomin/ESPAltherma/discussions). This page documents the stable version, 1.x.
+> **This is the `v1` branch: ESPAltherma 1.x**, the version you build with PlatformIO, kept for the ESP8266 and for those who are happy with it. [ESPAltherma 2](https://github.com/raomin/ESPAltherma) is out: it installs from your browser with the [web installer](https://espaltherma.pages.dev/), with nothing to edit or compile, detects your heat pump model, has its own web interface, and comes with a [Home Assistant dashboard](https://github.com/raomin/espaltherma-card). [Coming from 1.x](https://github.com/raomin/ESPAltherma/blob/main/doc/upgrading-from-1.x.md) says what changes.
 
 <p><b>ESPAltherma</b> is a solution to monitor Daikin Altherma / ROTEX / HOVAL Belaria heat pump activity using just Arduino on an <b>ESP32</b> or <b>ESP8266</b> Microcontroller.</p>
 
