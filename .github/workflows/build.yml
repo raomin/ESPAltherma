@@ -57,3 +57,8 @@ jobs:
           python-version: "3.12"
       - run: pip install platformio
       - run: pio run -e ${{ matrix.env }}
+      - name: Upload firmware.bin
+        uses: actions/upload-artifact@v4
+        with:
+          name: espaltherma-esp32c3-66f3
+          path: .pio/build/esp32c3/firmware.bin
