@@ -1980,7 +1980,7 @@ void test_power_limit_on_every_mapped_board()
         TEST_ASSERT_EQUAL(LIMIT_CURRENT, a.kind);
         TEST_ASSERT_EQUAL_FLOAT(p.limit.ramActive ? 50.0f : -1.0f, a.active); // unknown where not mapped (20002202)
     }
-    TEST_ASSERT_EQUAL(15, mapped); // 20017701, 20017702, 20002202, 20007902, 17014002 and 9051 from their owners' dumps and reads included
+    TEST_ASSERT_EQUAL(16, mapped); // 20017701, 20017702, 20002202, 20007902, 17014002 and 9051 from their owners' dumps and reads included
     TEST_ASSERT_EQUAL(0, unit.badWrites);
 }
 
@@ -2414,7 +2414,7 @@ void test_every_mapped_software_reads_its_meter_and_counters()
         }
         TEST_ASSERT_EQUAL(0, unit.ramWrites + unit.memoryWrites);
     }
-    TEST_ASSERT_EQUAL(19, mapped); // the Hybrid (9051), 20007902, 17014004, 17014002, 66F2 and 9652 included
+    TEST_ASSERT_EQUAL(20, mapped); // the Hybrid (9051), 20007902, 17014004, 17014002, 66F2 and 9652 included
 }
 
 // 20002203: the heat produced, the compressor and pump hours and the compressor starts of the interface, 32-bit
@@ -2606,8 +2606,11 @@ void test_the_hybrid_reads_the_water_pressure_of_its_boiler()
     TEST_ASSERT_EQUAL(0, unit.ramWrites + unit.memoryWrites);
     // only the Hybrid has a boiler: mapped nowhere else, and nothing read there
     for (size_t i = 0; i < CONTROL_PROFILE_COUNT; i++)
-        TEST_ASSERT_EQUAL_MESSAGE(strcmp(CONTROL_PROFILES[i].softwareId, "9051") == 0, CONTROL_PROFILES[i].ramWaterBar != 0,
-                                  CONTROL_PROFILES[i].softwareId);
+                TEST_ASSERT_EQUAL_MESSAGE(
+            strcmp(CONTROL_PROFILES[i].softwareId, "9051") == 0 ||
+                strcmp(CONTROL_PROFILES[i].softwareId, "66F3") == 0,
+            CONTROL_PROFILES[i].ramWaterBar != 0,
+            CONTROL_PROFILES[i].softwareId);
     unit.reset();
     unit.board(FakeUnit::profileFor("18002904"));
     unit.setU32(FakeUnit::profileFor("18002904").ramHeatKwh, 79084);
@@ -2668,8 +2671,11 @@ void test_the_hybrid_reads_the_hours_of_its_boiler()
     // only the Hybrid has a boiler
     for (size_t i = 0; i < CONTROL_PROFILE_COUNT; i++)
         for (size_t k = UNIT_COUNTER_BOILER; k < UNIT_COUNTER_COUNT; k++)
-            TEST_ASSERT_EQUAL_MESSAGE(strcmp(CONTROL_PROFILES[i].softwareId, "9051") == 0,
-                                      unitCounterAddress(CONTROL_PROFILES[i].counters, k) != 0, CONTROL_PROFILES[i].softwareId);
+                       TEST_ASSERT_EQUAL_MESSAGE(
+                strcmp(CONTROL_PROFILES[i].softwareId, "9051") == 0 ||
+                    strcmp(CONTROL_PROFILES[i].softwareId, "66F3") == 0,
+                unitCounterAddress(CONTROL_PROFILES[i].counters, k) != 0,
+                CONTROL_PROFILES[i].softwareId);
 }
 
 // What the controls hold is saved in the board's flash once unchanged for ten minutes, an hour at most after the

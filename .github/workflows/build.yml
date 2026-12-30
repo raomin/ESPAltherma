@@ -1,6 +1,7 @@
 name: Build
 
 on:
+  workflow_dispatch:
   push:
     branches: [main, beta]
   pull_request:
@@ -33,18 +34,7 @@ jobs:
       fail-fast: false
       matrix:
         env:
-          - web-esp32
           - web-esp32c3
-          - web-esp32c6
-          - web-esp32s3
-          - web-m5stickc
-          - web-m5stickcplus
-          - web-m5stickcplus2
-          - web-m5sticks3
-          - web-m5stack-tough
-          - web-m5stack-atom
-          - web-wt32-eth01
-          - web-esp32-poe
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
@@ -56,3 +46,9 @@ jobs:
           python-version: "3.12"
       - run: pip install platformio
       - run: pio run -e ${{ matrix.env }}
+      - name: Upload firmware.bin
+        uses: actions/upload-artifact@v4
+        with:
+          name: espaltherma-web-esp32c3-66f3
+          path: .pio/build/${{ matrix.env }}/firmware.bin
+          if-no-files-found: error
