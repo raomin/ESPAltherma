@@ -27,6 +27,7 @@ struct FakeUnit
     unsigned long deafLeft = 0; // what is left of it: only a pause brings it down
     unsigned long paused = 0;   // the pauses asked for, in ms
     int softwareCommands = 0, registryReads = 0;
+    bool noMemoryCommand = false; // read through the bi-zone module: the memory's commands get no answer, the RAM's do
 
     void reset()
     {
@@ -44,6 +45,7 @@ struct FakeUnit
         silentL = false;
         deafFor = deafLeft = paused = 0;
         softwareCommands = registryReads = 0;
+        noMemoryCommand = false;
         // hot water: weather-dependent tank mode, curve 52 (low outdoor temperature) to 48 (high),
         // limits 35+21 / 45+11 -> 45..55, effective 48 capped by a ceiling of 51
         memory[278] = 0x01;
@@ -176,6 +178,8 @@ struct FakeUnit
             return 0;
         }
         if (deafLeft > 0)
+            return 0;
+        if (noMemoryCommand && (cmd == 0x49 || cmd == 0x45))
             return 0;
         reply[out++] = cmd;
         if (cmd == 0x4C && n == 0 && hasL)
@@ -1980,7 +1984,7 @@ void test_power_limit_on_every_mapped_board()
         TEST_ASSERT_EQUAL(LIMIT_CURRENT, a.kind);
         TEST_ASSERT_EQUAL_FLOAT(p.limit.ramActive ? 50.0f : -1.0f, a.active); // unknown where not mapped (20002202)
     }
-    TEST_ASSERT_EQUAL(15, mapped); // 20017701, 20017702, 20002202, 20007902, 17014002 and 9051 from their owners' dumps and reads included
+    TEST_ASSERT_EQUAL(17, mapped); // 1900C604, 23001602, 20017701, 20017702, 20002202, 20007902, 17014002 and 9051 from their owners' dumps and reads included
     TEST_ASSERT_EQUAL(0, unit.badWrites);
 }
 
@@ -2091,6 +2095,102 @@ void test_software_9652_from_its_owners_dumps()
     m.tick(1000);
     TEST_ASSERT_EQUAL(CONTROL_READY, m.status);
     TEST_ASSERT_EQUAL_UINT32(98383, m.heatKWh);
+}
+
+// The same unit through its bi-zone module (#604): the memory's command gets no answer, its copy in the RAM is read
+void test_the_memory_is_read_in_the_ram_when_its_command_gets_no_answer()
+{
+    const ControlProfile &p = FakeUnit::profileFor("9652");
+    unit.board(p);
+    unit.noMemoryCommand = true;
+    CurveControl c = fresh(CONTROL_LWT);
+    c.ramOnly = true;
+    TEST_ASSERT_FALSE(c.identify(1000)); // nothing at that place: no target, as before
+    TEST_ASSERT_EQUAL(CONTROL_NO_ANSWER, c.status);
+    memcpy(unit.memory, "EHVZ08S18DA9W7", 14);
+    memcpy(unit.ram + 0x0AA6, unit.memory, 512);
+    TEST_ASSERT_TRUE(c.identify(2000));
+    TEST_ASSERT_TRUE(c.memoryFromRam);
+    TEST_ASSERT_EQUAL(36, c.savedA);
+    TEST_ASSERT_EQUAL(40, c.savedB);
+    c.request(38);
+    c.tick(3000);
+    TEST_ASSERT_EQUAL(38, c.held);
+    TEST_ASSERT_EQUAL(36, c.origA); // the unit's own curve, for the restore
+    c.requestRestore();
+    c.tick(4000);
+    TEST_ASSERT_EQUAL(36 << 8, unit.word(p.lwt.ramA));
+    TEST_ASSERT_EQUAL(40 << 8, unit.word(p.lwt.ramB));
+    TEST_ASSERT_EQUAL(0, unit.memoryWrites + unit.badWrites);
+    unit.ram[0x0AA6 + 374] = 0; // the main zone put on a fixed setpoint
+    TEST_ASSERT_FALSE(c.identify(5000));
+    TEST_ASSERT_EQUAL(CONTROL_NOT_CURVE_MODE, c.status);
+    MeterReader m;
+    m.exchange = fakeExchange;
+    m.tick(1000);
+    TEST_ASSERT_EQUAL_STRING("EHVZ08S18DA9W7", m.model);
+    // the command answers: the copy is not used
+    unit.noMemoryCommand = false;
+    TEST_ASSERT_TRUE(c.identify(6000));
+    TEST_ASSERT_FALSE(c.memoryFromRam);
+}
+
+// 1900C604 and 23001602, with the bytes of their owners' dumps (#759, #756)
+void test_software_1900C604_and_23001602_from_their_owners_dumps()
+{
+    struct Dump
+    {
+        const char *id;
+        uint8_t records[20];
+        uint8_t mode278, mode374, m366, m367, m372, m373;
+        int dhwA, dhwB, lwtA, lwtB, lwtMax;
+        float kw;
+        uint8_t amp;
+    };
+    static const Dump dumps[] = {
+        {"1900C604", {0xFF, 0, 0x1A, 0x23, 8, 0xFF, 0, 0x10, 0x2D, 8, 0xFF, 0, 0x12, 0x19, 8, 0xFF, 0, 0x12, 0x19, 8},
+         0x08, 0x77, 20 << 2, 15 << 2, 13 << 2, 3 << 2, 55, 60, 28, 38, 42, 20.0f, 50},
+        {"23001602", {0xFF, 0, 0x1A, 0x23, 8, 0xFF, 0, 0x10, 0x2D, 8, 0xFF, 0, 0x15, 0x19, 8, 0xFF, 0, 0x15, 0x19, 8},
+         0x0A, 0x77, 0x53, 0x3F, 0x37, 0x03, 55, 60, 25, 38, 45, 5.0f, 16}};
+    for (const Dump &d : dumps)
+    {
+        unit.reset();
+        const ControlProfile &p = FakeUnit::profileFor(d.id);
+        TEST_ASSERT_EQUAL_STRING(d.id, p.softwareId);
+        unit.board(p);
+        memcpy(unit.ram + p.dhw.slotA, d.records, 20);
+        unit.memory[278] = d.mode278;
+        unit.memory[374] = d.mode374;
+        unit.memory[366] = d.m366;
+        unit.memory[367] = d.m367;
+        unit.memory[372] = d.m372;
+        unit.memory[373] = d.m373;
+        unit.setWord(p.dhw.ramA, d.dhwA << 8);
+        unit.setWord(p.dhw.ramB, d.dhwB << 8);
+        unit.setWord(p.lwt.ramA, d.lwtA << 8);
+        unit.setWord(p.lwt.ramB, d.lwtB << 8);
+        unit.setFloat(p.limit.ramKw, d.kw);
+        unit.ram[p.limit.ramAmp] = d.amp;
+        CurveControl c = fresh(CONTROL_LWT);
+        c.ramOnly = true;
+        TEST_ASSERT_TRUE_MESSAGE(c.identify(1000), d.id);
+        TEST_ASSERT_EQUAL(25, c.minTarget);
+        TEST_ASSERT_EQUAL(d.lwtMax, c.maxTarget);
+        TEST_ASSERT_EQUAL(d.lwtA, c.savedA);
+        TEST_ASSERT_EQUAL(d.lwtB, c.savedB);
+        CurveControl h = fresh();
+        TEST_ASSERT_FALSE(h.identify(1000)); // both tanks are on a fixed setpoint
+        TEST_ASSERT_EQUAL(CONTROL_NOT_CURVE_MODE, h.status);
+        unit.memory[278] |= 1;
+        TEST_ASSERT_TRUE(h.identify(2000));
+        TEST_ASSERT_EQUAL(d.dhwA, h.savedA);
+        TEST_ASSERT_EQUAL(d.dhwB, h.savedB);
+        LimitControl l = freshLimit();
+        TEST_ASSERT_TRUE(l.identify(1000));
+        TEST_ASSERT_EQUAL(LIMIT_POWER, l.kind);
+        TEST_ASSERT_EQUAL_FLOAT(d.kw, l.limit);
+        TEST_ASSERT_EQUAL(0, unit.ramWrites + unit.memoryWrites);
+    }
 }
 
 // 66F2, the ground-source sibling of 76F2: the bytes of an owner's dump (#742). The range records sit 7 below
@@ -2414,7 +2514,7 @@ void test_every_mapped_software_reads_its_meter_and_counters()
         }
         TEST_ASSERT_EQUAL(0, unit.ramWrites + unit.memoryWrites);
     }
-    TEST_ASSERT_EQUAL(19, mapped); // the Hybrid (9051), 20007902, 17014004, 17014002, 66F2 and 9652 included
+    TEST_ASSERT_EQUAL(21, mapped); // the Hybrid (9051), 20007902, 17014004, 17014002, 66F2 and 9652 included
 }
 
 // 20002203: the heat produced, the compressor and pump hours and the compressor starts of the interface, 32-bit
@@ -2791,6 +2891,8 @@ int main(int, char **)
     RUN_TEST(test_power_limit_restored_and_current_kind);
     RUN_TEST(test_power_limit_on_every_mapped_board);
     RUN_TEST(test_a_board_without_the_L_command_is_identified_by_registry_0x60);
+    RUN_TEST(test_the_memory_is_read_in_the_ram_when_its_command_gets_no_answer);
+    RUN_TEST(test_software_1900C604_and_23001602_from_their_owners_dumps);
     RUN_TEST(test_software_66F2_from_its_owners_dump);
     RUN_TEST(test_software_9652_from_its_owners_dumps);
     RUN_TEST(test_a_board_deaf_after_the_software_command_is_asked_again_after_a_pause);

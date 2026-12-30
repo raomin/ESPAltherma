@@ -179,6 +179,22 @@ static const ControlProfile CONTROL_PROFILES[] = {
      {0x2DAC, 0x2DAD, 0x175E, 0x2D8C, 0x18D2, 0},
      0x089A,
      {0x196E, 0x1952, 0x1900, 0x194E, 0x1A22, 0x197E, 0x1914, 0x1962, 0x0896}},
+    // 3 kW EHFH/EHFZ DJ series on ERLA03: no image of it, the addresses come from two memory dumps of an EHFH03S18DJ3V
+    // (baguim, #759), matched against 17014006's layout: the converted settings, the targets and the counters sit 2
+    // higher, the meter at the same place, the range records 0x16 higher (35..60 and 45..60 for the tank, twice 25..42
+    // for the leaving water), the limitation bytes 0x15 higher (none, kW, the four 50 A limits; the four 20.0 kW ones
+    // with the settings). The unit showed a leaving water setpoint of 34.8 to 35.1 and a tank setpoint of 48: 35.19
+    // and 48 there, the effective hot water target 38 being the reheat setpoint. The memory's copy at 0x251C gives
+    // the curves of the RAM (55/60 and 28/38). The meter (7711 kWh) equals its float and the heat of the modes
+    // (4834 + 2877 + 0), the starts (7055) the sum of the per-mode counts (6189 + 866). The main zone's mode is taken
+    // where 17014004 was seen to keep it. The active limit is not placed. Nothing written on a unit yet, and nothing
+    // compared with that unit's interface beyond the two setpoints.
+    {"1900C604",
+     {0x1768, 0x17A6, 366, 367, 0x2ECB, 0x2ED0, 278, 0x01, 0x11F4, 0x1440},
+     {0x176A, 0x17A8, 373, 372, 0x2EDA, 0x2ED5, 278, 0x18, 0x1258, 0},
+     {0x2DF9, 0x2DFA, 0x176E, 0x2DD9, 0, 0},
+     0x08A6,
+     {0x197E, 0x1962, 0x1910, 0x195E, 0x1A32, 0x198E, 0x1924, 0x1972, 0x08A2}},
     // 4-8 kW EHSH/EHSX P30/P50 D series (Altherma 3 R ECH2O)
     {"17019A04",
      {0x162A, 0x1668, 366, 367, 0x2EBE, 0x2EC3, 278, 0x01, 0x10B6, 0x1302},
@@ -356,6 +372,23 @@ static const ControlProfile CONTROL_PROFILES[] = {
     // E series on their 2019 software, and the 2026 ground-source EGSAH/EGSAX boards.
     {"19016505", {}, {}, {}, 0x08E2, {0x37BE, 0x37A2, 0x375C, 0x379E, 0x385E, 0x37CE, 0x3770, 0x37B2, 0x08DE}},
     {"23015103", {}, {}, {}, 0x0986, {0x4070, 0x4054, 0x401A, 0x4050, 0x4104, 0x4080, 0x402E, 0x4064, 0x0982}},
+    // The ground-source EGSAH/EGSAX D series (Altherma 3 GEO) before that one: no image of it, the addresses come from
+    // two memory dumps of an EGSAH06DA9W2 (toltedi, #756). The settings block has the same inner layout as every
+    // software: the hot water curve 55/60, the leaving water curve 25/38, the additional zone's 25/65 next to it, the
+    // reheat setpoint 48 at +0x68; the memory's copy at 0x0962 gives the same curves. The range records are in the
+    // usual order (35..60 and 45..60 for the tank, twice 25..45 for the leaving water). The effective hot water target
+    // (48, the reheat setpoint), the ceiling (53) and the leaving water target (30.5, for a curve at 29.5) were found
+    // by what surrounds them, 0x54 between the first and the last as on 23015103. The limitation: none, kW, with that
+    // unit's own limits, 5.0 kW and 16 A, which are the ones its memory holds. The meter (57084 kWh) equals its float
+    // and the heat of the modes (47326.4 + 9758.2 + 0), the starts (4842) the per-mode counts (4010 + 832); 17190 and
+    // 1367 h, 19868 h of the pump. The active limit is not placed. Nothing written on a unit yet, and nothing compared
+    // with that unit's interface.
+    {"23001602",
+     {0x2C7E, 0x2CBC, 366, 367, 0x42DA, 0x42DF, 278, 0x01, 0x2722, 0x295A},
+     {0x2C80, 0x2CBE, 373, 372, 0x42E9, 0x42E4, 374, 0x0C, 0x2776, 0},
+     {0x41D9, 0x41DA, 0x2C84, 0x41B9, 0, 0},
+     0x08E0,
+     {0x2E94, 0x2E78, 0x2E26, 0x2E74, 0x2F48, 0x2EA4, 0x2E3A, 0x2E88, 0x08DC}},
     // Altherma Hybrid (AS1706433 boards, no 'L' command like the CB boards). Registry 0x60 has its software word as
     // the bytes 51 90: the unit's report shows them in that order ("iu_sw": "5190"), the id here takes the second
     // byte first, as for 76F2. One software, which an entry "5190" next to this one took for two until beta.35: it
@@ -401,6 +434,23 @@ static const ControlProfile CONTROL_PROFILES[] = {
      0x1E5C},
 };
 #define CONTROL_PROFILE_COUNT (sizeof(CONTROL_PROFILES) / sizeof(CONTROL_PROFILES[0]))
+
+// Where each software keeps the working copy of its memory in the RAM: byte n of the memory is at this address + n.
+// The memory is normally read with its own command (0x49). Behind the bi-zone module's X12A port that command gets no
+// answer while the RAM reads do (#604: the mode byte could not be read on a 9652, so no target was offered; a 4583
+// read the same way did not give its model name either): the byte is then taken from this copy. The addresses come
+// from the boards' software, and from their owners' dumps for 9652, 4583, 1900C604 and 23001602, where the copy
+// starts with the unit's name. That name is checked on the unit before a byte is taken from there.
+struct MemoryImage
+{
+  const char *softwareId;
+  uint16_t ram;
+};
+static const MemoryImage MEMORY_IMAGES[] = {
+    {"9652", 0x0AA6}, {"4583", 0x216F}, {"1900C604", 0x251C}, {"23001602", 0x0962}, {"18002904", 0x2705},
+    {"17014006", 0x250B}, {"17019A04", 0x250F}, {"20002203", 0x0968}, {"20007903", 0x0B22}, {"20007904", 0x0B2A},
+    {"20017704", 0x0B2C}, {"20017705", 0x0B32}, {"23015103", 0x0B74}, {"76F2", 0x2292},
+};
 
 enum ControlKind
 {
@@ -467,6 +517,21 @@ static size_t x10aFrame(uint8_t cmd, const uint8_t *data, size_t n, uint8_t *out
   return 3 + n;
 }
 
+// A unit's model name as its memory gives it: capitals, digits, '-' and '/'
+inline bool unitModelLooksValid(const char *name)
+{
+  size_t n = strlen(name);
+  if (n < 4 || !(name[0] >= 'A' && name[0] <= 'Z'))
+    return false;
+  for (size_t i = 0; i < n; i++)
+  {
+    char c = name[i];
+    if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '/'))
+      return false;
+  }
+  return true;
+}
+
 // The X10A link shared by the controls: frames, RAM and memory reads and writes
 struct X10aClient
 {
@@ -478,6 +543,8 @@ struct X10aClient
   size_t lastReply = 0;
   int idCommandBytes = -1, idRegistryBytes = -1;
   uint8_t idRegistryHead[4] = {0, 0, 0, 0};
+  uint16_t ramImage = 0;      // the copy of the memory in the RAM of the software identified (0: not known)
+  bool memoryFromRam = false; // the memory's own command got no answer: the copy is read since the last identification
 
   // --- protocol helpers: each returns false when the unit does not answer as expected
   bool command(uint8_t cmd, const uint8_t *data, size_t n, uint8_t *reply, size_t replyData, unsigned long firstByteMs = 300)
@@ -530,7 +597,17 @@ struct X10aClient
   bool readMemory(uint16_t offset, uint8_t &out)
   {
     uint8_t a[2] = {(uint8_t)offset, (uint8_t)(offset >> 8)};
-    return command(0x49, a, 2, &out, 1);
+    if (!memoryFromRam && command(0x49, a, 2, &out, 1))
+      return true;
+    memoryFromRam = (memoryFromRam || memoryImageInRam()) && readByte((uint16_t)(ramImage + offset), out);
+    return memoryFromRam;
+  }
+
+  // The copy of the memory is where this software keeps it: it starts with the unit's name
+  bool memoryImageInRam()
+  {
+    uint8_t b[17] = {0};
+    return ramImage != 0 && readRam(ramImage, b) && unitModelLooksValid((const char *)b);
   }
 
   bool writeRamWord(uint16_t addr, uint16_t value)
@@ -589,6 +666,17 @@ struct X10aClient
   // registry first and never the command again: only a known one, since a newer unit that lost its first replies
   // gives a word there too, and must be asked the command again.
   bool readSoftwareId(char *out9)
+  {
+    bool ok = askSoftwareId(out9);
+    memoryFromRam = false; // the memory's own command is tried again
+    ramImage = 0;
+    for (size_t i = 0; ok && i < sizeof(MEMORY_IMAGES) / sizeof(MEMORY_IMAGES[0]); i++)
+      if (strcmp(MEMORY_IMAGES[i].softwareId, out9) == 0)
+        ramImage = MEMORY_IMAGES[i].ram;
+    return ok;
+  }
+
+  bool askSoftwareId(char *out9)
   {
     bool hasL = strlen(out9) == 8;
     bool registryFirst = strlen(out9) == 4 && softwareKnown(out9);
@@ -1682,19 +1770,6 @@ inline bool unitWaterBarDecode(const uint8_t *b, float &bar)
 #define UNIT_MODEL_MAX 16
 #define UNIT_MODEL_TRIES 3 // a unit just powered up may not have loaded it yet: tried again with the meter, then left
 
-inline bool unitModelLooksValid(const char *name)
-{
-  size_t n = strlen(name);
-  if (n < 4 || !(name[0] >= 'A' && name[0] <= 'Z'))
-    return false;
-  for (size_t i = 0; i < n; i++)
-  {
-    char c = name[i];
-    if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '/'))
-      return false;
-  }
-  return true;
-}
 
 // A heat pump just powered up answers before it has loaded its counts into RAM: they read 0 for a minute or so. A
 // meter in use is never back at 0, so a count of 0 means "not ready": nothing is published (a lifetime total going
