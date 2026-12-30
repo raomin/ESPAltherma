@@ -1490,6 +1490,7 @@ void webLoop()
     bool wifiChanged = strcmp(next->wifiSsid, config.wifiSsid) != 0 || strcmp(next->wifiPwd, config.wifiPwd) != 0 ||
                        next->staticIp != config.staticIp || next->ip != config.ip || next->gateway != config.gateway ||
                        next->subnet != config.subnet || next->dns1 != config.dns1 || next->dns2 != config.dns2;
+    bool txPowerChanged = next->wifiTxPower != config.wifiTxPower;
     bool baseChanged = strcmp(next->mqttBase, config.mqttBase) != 0;
     ConfigServiceChanges services=configServiceChanges(config,*next);
     bool labelsChanged = strcmp(next->model, config.model) != 0 || next->labelCount != config.labelCount ||
@@ -1518,6 +1519,8 @@ void webLoop()
     configSave();
     configUnlock();
     mqttSerial.println("Configuration saved.");
+    if (txPowerChanged)
+      applyWifiTxPower();
     if (wifiChanged)
       connectWifi();
     if (services.mqtt)

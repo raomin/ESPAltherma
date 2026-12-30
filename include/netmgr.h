@@ -138,17 +138,31 @@ const char *wifiDisconnectName()
   return wifiLastDisconnect ? WiFi.disconnectReasonName((wifi_err_reason_t)wifiLastDisconnect) : "";
 }
 
+// The transmit power of the settings, else the board's. Some ESP32-C3 boards only hold a connection at 8.5 dBm (#758).
+void applyWifiTxPower()
+{
+#ifdef BOARD_WIFI_TX_POWER
+  wifi_power_t power = BOARD_WIFI_TX_POWER;
+#else
+  wifi_power_t power = WIFI_POWER_19_5dBm;
+#endif
+  if (config.wifiTxPower)
+    power = (wifi_power_t)config.wifiTxPower;
+  WiFi.setTxPower(power);
+}
+
 // Runs in the network event task: only logs (thread-safe) and sets flags.
 static void netEvent(arduino_event_t *e)
 {
   switch (e->event_id)
   {
-#ifdef BOARD_WIFI_TX_POWER
   case ARDUINO_EVENT_WIFI_STA_START: // the radio starts at full power again
   case ARDUINO_EVENT_WIFI_AP_START:
-    WiFi.setTxPower(BOARD_WIFI_TX_POWER);
-    break;
+#ifndef BOARD_WIFI_TX_POWER
+    if (config.wifiTxPower) // the radio's own full power otherwise
 #endif
+      applyWifiTxPower();
+    break;
   case ARDUINO_EVENT_WIFI_STA_CONNECTED:
   {
     const uint8_t *b = e->event_info.wifi_sta_connected.bssid;
