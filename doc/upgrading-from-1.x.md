@@ -10,4 +10,5 @@
     - To get rid of the old entities, [clear the discovery](home-assistant.md#device-discovery) once, then restart ESPAltherma: it publishes only the new ones. To keep the history of a sensor, you can then give the new entity the old entity ID (entity settings in Home Assistant).
     - Templates reading `state_attr('sensor.althermasensors', ...)` need the English attribute names, which the Values tab shows when the language is English.
 - The ESP8266 is not supported by ESPAltherma 2: keep 1.x on it.
+- **If you build 1.x from a clone of the repository**, `main` is now ESPAltherma 2 and has no `setup.h`. Stay on 1.x with `git fetch` then `git checkout v1`; your own changes to `setup.h` are kept if you commit or stash them first.
 - To go back, build and upload ESPAltherma 1.x from the [v1 branch](https://github.com/raomin/ESPAltherma/tree/v1) as before.

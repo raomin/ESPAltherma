@@ -23,6 +23,12 @@ struct FakeUnit
     int loseCount = 2;     // two by default: the second try of the same write is lost as well
     int loseReplies = 0;   // this many exchanges of any kind get no answer
     int ramWrites = 0, memoryWrites = 0, badWrites = 0;
+    bool silentL = false;       // a board without the 'L' command that says nothing to it (the others refuse it)
+    unsigned long deafFor = 0;  // and answers nothing else for this long afterwards
+    unsigned long deafLeft = 0; // what is left of it: only a pause brings it down
+    unsigned long paused = 0;   // the pauses asked for, in ms
+    int softwareCommands = 0, registryReads = 0;
+    bool noMemoryCommand = false; // read through the bi-zone module: the memory's commands get no answer, the RAM's do
 
     void reset()
     {
@@ -37,6 +43,10 @@ struct FakeUnit
         loseCount = 2;
         loseReplies = 0;
         ramWrites = memoryWrites = badWrites = 0;
+        silentL = false;
+        deafFor = deafLeft = paused = 0;
+        softwareCommands = registryReads = 0;
+        noMemoryCommand = false;
         // hot water: weather-dependent tank mode, curve 52 (low outdoor temperature) to 48 (high),
         // limits 35+21 / 45+11 -> 45..55, effective 48 capped by a ceiling of 51
         memory[278] = 0x01;
@@ -159,6 +169,19 @@ struct FakeUnit
         uint8_t cmd = frame[1];
         const uint8_t *data = frame + 2;
         size_t n = len - 3, out = 0;
+        if (cmd == 0x4C)
+            softwareCommands++;
+        if (cmd == 0x40)
+            registryReads++;
+        if (cmd == 0x4C && !hasL && silentL)
+        {
+            deafLeft = deafFor;
+            return 0;
+        }
+        if (deafLeft > 0)
+            return 0;
+        if (noMemoryCommand && (cmd == 0x49 || cmd == 0x45))
+            return 0;
         reply[out++] = cmd;
         if (cmd == 0x4C && n == 0 && hasL)
         {
@@ -221,6 +244,12 @@ static FakeUnit unit;
 static size_t fakeExchange(const uint8_t *frame, size_t len, uint8_t *reply, size_t maxLen, unsigned long)
 {
     return unit.exchange(frame, len, reply, maxLen);
+}
+
+static void fakePause(unsigned long ms)
+{
+    unit.paused += ms;
+    unit.deafLeft = ms >= unit.deafLeft ? 0 : unit.deafLeft - ms;
 }
 
 static CurveControl fresh(ControlKind kind = CONTROL_DHW)
@@ -1956,7 +1985,7 @@ void test_power_limit_on_every_mapped_board()
         TEST_ASSERT_EQUAL(LIMIT_CURRENT, a.kind);
         TEST_ASSERT_EQUAL_FLOAT(p.limit.ramActive ? 50.0f : -1.0f, a.active); // unknown where not mapped (20002202)
     }
-    TEST_ASSERT_EQUAL(15, mapped); // 20017701, 20017702, 20002202, 20007902, 17014002 and 9051 from their owners' dumps and reads included
+    TEST_ASSERT_EQUAL(17, mapped); // 1900C604, 23001602, 20017701, 20017702, 20002202, 20007902, 17014002 and 9051 from their owners' dumps and reads included
     TEST_ASSERT_EQUAL(0, unit.badWrites);
 }
 
@@ -2034,6 +2063,390 @@ void test_the_installer_settings_are_read_on_20002203()
     TEST_ASSERT_TRUE(s.tick(3000 + 2 * UNIT_SETTINGS_READ_INTERVAL_MS, "18002904", true));
     TEST_ASSERT_EQUAL(0, s.count());
     TEST_ASSERT_EQUAL(0, unit.ramWrites + unit.memoryWrites);
+}
+
+// 9652, the first software of the boards of 19016505: the bytes of an owner's dumps (#604), read through a bi-zone
+// module that stays silent after the software command. The two leaving water records are missing in the dump: here
+// they are 25..55 and 25..45, the minimum that the memory's bytes and the curve on the interface agree on.
+void test_software_9652_from_its_owners_dumps()
+{
+    const ControlProfile &p = FakeUnit::profileFor("9652");
+    TEST_ASSERT_EQUAL_STRING("9652", p.softwareId);
+    unit.hasL = false;
+    unit.reg60[15] = 0x96; // "iu_sw": "5296" in the unit's report
+    unit.reg60[14] = 0x52;
+    memset(unit.ram, 0, sizeof(unit.ram));
+    memset(unit.memory, 0, sizeof(unit.memory));
+    const uint8_t records[35] = {0xFF, 0x00, 0x1A, 0x23, 0x08, 0xFF, 0x00, 0x10, 0x2D, 0x08, // the tank's, as dumped
+                                 0xFF, 0x00, 0x1F, 0x19, 0x08, 0xFF, 0x00, 0x15, 0x19, 0x08, // missing in the dump
+                                 0xFF, 0x00, 0x05, 0x12, 0x08,                               // missing too
+                                 0xFF, 0x00, 0x12, 0x05, 0x08, 0xFF, 0x00, 0x12, 0x05, 0x08};
+    memcpy(unit.ram + 0x4E04, records, sizeof(records));
+    unit.memory[278] = 0x0A;
+    unit.memory[366] = 0x53;
+    unit.memory[367] = 0x3F;
+    unit.memory[372] = 0x2B;
+    unit.memory[373] = 0x07;
+    unit.memory[374] = 0x77;
+    unit.setWord(0x358A, 55 << 8);
+    unit.setWord(0x35C8, 60 << 8);
+    unit.setWord(0x358C, 26 << 8);
+    unit.setWord(0x35CA, 35 << 8);
+    unit.setWord(0x358E, 30 << 8); // the additional zone's curve, next to the main zone's
+    unit.setWord(0x35CC, 44 << 8);
+    unit.setWord(0x3022, 48 << 8);
+    unit.setWord(0x3076, 0x1D1E); // 29.12
+    unit.setU32(0x08D8, 98383);
+    unit.setU32(0x08D4, 25227);
+    unit.setU32(0x3854, 39911);
+
+    CurveControl lwt = fresh(CONTROL_LWT);
+    lwt.ramOnly = true;
+    TEST_ASSERT_TRUE(lwt.identify(1000));
+    TEST_ASSERT_EQUAL_STRING("9652", lwt.softwareId);
+    TEST_ASSERT_EQUAL(26, lwt.target);
+    TEST_ASSERT_EQUAL(35, lwt.targetLo);
+    TEST_ASSERT_EQUAL(29, lwt.effective);
+    TEST_ASSERT_EQUAL(25, lwt.minTarget);
+    TEST_ASSERT_EQUAL(55, lwt.maxTarget);
+    TEST_ASSERT_EQUAL(26, lwt.savedA); // the memory's curve, decoded with the ranges read: the interface's 26 / 35
+    TEST_ASSERT_EQUAL(35, lwt.savedB);
+    lwt.request(30);
+    lwt.tick(2000);
+    TEST_ASSERT_EQUAL(30 << 8, unit.word(0x358C));
+    TEST_ASSERT_EQUAL(30 << 8, unit.word(0x35CA));
+    TEST_ASSERT_EQUAL(30 << 8, unit.word(0x358E)); // the other zone's curve and the tank's stay as they were
+    TEST_ASSERT_EQUAL(44 << 8, unit.word(0x35CC));
+    TEST_ASSERT_EQUAL(55 << 8, unit.word(0x358A));
+    TEST_ASSERT_EQUAL(60 << 8, unit.word(0x35C8));
+    TEST_ASSERT_EQUAL(0, unit.memoryWrites);
+    TEST_ASSERT_EQUAL(0, unit.badWrites);
+
+    CurveControl dhw = fresh();
+    TEST_ASSERT_FALSE(dhw.identify(1000));
+    TEST_ASSERT_EQUAL(CONTROL_NOT_CURVE_MODE, dhw.status); // that tank is on a fixed setpoint
+    unit.memory[278] = 0x0B;
+    TEST_ASSERT_TRUE(dhw.identify(2000));
+    TEST_ASSERT_EQUAL(45, dhw.minTarget);
+    TEST_ASSERT_EQUAL(60, dhw.maxTarget);
+    TEST_ASSERT_EQUAL(55, dhw.savedA);
+    TEST_ASSERT_EQUAL(60, dhw.savedB);
+
+    // records that make no sense at that place: no target offered, nothing written
+    memset(unit.ram + 0x4E0E, 0, 10);
+    CurveControl none = fresh(CONTROL_LWT);
+    TEST_ASSERT_FALSE(none.identify(1000));
+    TEST_ASSERT_EQUAL(CONTROL_UNSUPPORTED, none.status);
+
+    LimitControl l = freshLimit();
+    TEST_ASSERT_FALSE(l.identify(1000));
+    TEST_ASSERT_EQUAL(CONTROL_UNSUPPORTED, l.status);
+
+    MeterReader m;
+    m.exchange = fakeExchange;
+    m.tick(1000);
+    TEST_ASSERT_EQUAL(CONTROL_READY, m.status);
+    TEST_ASSERT_EQUAL_UINT32(98383, m.heatKWh);
+}
+
+// The same unit through its bi-zone module (#604): the memory's command gets no answer, its copy in the RAM is read
+void test_the_memory_is_read_in_the_ram_when_its_command_gets_no_answer()
+{
+    const ControlProfile &p = FakeUnit::profileFor("9652");
+    unit.board(p);
+    unit.noMemoryCommand = true;
+    CurveControl c = fresh(CONTROL_LWT);
+    c.ramOnly = true;
+    TEST_ASSERT_FALSE(c.identify(1000)); // nothing at that place: no target, as before
+    TEST_ASSERT_EQUAL(CONTROL_NO_ANSWER, c.status);
+    memcpy(unit.memory, "EHVZ08S18DA9W7", 14);
+    memcpy(unit.ram + 0x0AA6, unit.memory, 512);
+    TEST_ASSERT_TRUE(c.identify(2000));
+    TEST_ASSERT_TRUE(c.memoryFromRam);
+    TEST_ASSERT_EQUAL(36, c.savedA);
+    TEST_ASSERT_EQUAL(40, c.savedB);
+    c.request(38);
+    c.tick(3000);
+    TEST_ASSERT_EQUAL(38, c.held);
+    TEST_ASSERT_EQUAL(36, c.origA); // the unit's own curve, for the restore
+    c.requestRestore();
+    c.tick(4000);
+    TEST_ASSERT_EQUAL(36 << 8, unit.word(p.lwt.ramA));
+    TEST_ASSERT_EQUAL(40 << 8, unit.word(p.lwt.ramB));
+    TEST_ASSERT_EQUAL(0, unit.memoryWrites + unit.badWrites);
+    unit.ram[0x0AA6 + 374] = 0; // the main zone put on a fixed setpoint
+    TEST_ASSERT_FALSE(c.identify(5000));
+    TEST_ASSERT_EQUAL(CONTROL_NOT_CURVE_MODE, c.status);
+    MeterReader m;
+    m.exchange = fakeExchange;
+    m.tick(1000);
+    TEST_ASSERT_EQUAL_STRING("EHVZ08S18DA9W7", m.model);
+    // the command answers: the copy is not used
+    unit.noMemoryCommand = false;
+    TEST_ASSERT_TRUE(c.identify(6000));
+    TEST_ASSERT_FALSE(c.memoryFromRam);
+}
+
+// 1900C604 and 23001602, with the bytes of their owners' dumps (#759, #756)
+void test_software_1900C604_and_23001602_from_their_owners_dumps()
+{
+    struct Dump
+    {
+        const char *id;
+        uint8_t records[20];
+        uint8_t mode278, mode374, m366, m367, m372, m373;
+        int dhwA, dhwB, lwtA, lwtB, lwtMax;
+        float kw;
+        uint8_t amp;
+    };
+    static const Dump dumps[] = {
+        {"1900C604", {0xFF, 0, 0x1A, 0x23, 8, 0xFF, 0, 0x10, 0x2D, 8, 0xFF, 0, 0x12, 0x19, 8, 0xFF, 0, 0x12, 0x19, 8},
+         0x08, 0x77, 20 << 2, 15 << 2, 13 << 2, 3 << 2, 55, 60, 28, 38, 42, 20.0f, 50},
+        {"23001602", {0xFF, 0, 0x1A, 0x23, 8, 0xFF, 0, 0x10, 0x2D, 8, 0xFF, 0, 0x15, 0x19, 8, 0xFF, 0, 0x15, 0x19, 8},
+         0x0A, 0x77, 0x53, 0x3F, 0x37, 0x03, 55, 60, 25, 38, 45, 5.0f, 16}};
+    for (const Dump &d : dumps)
+    {
+        unit.reset();
+        const ControlProfile &p = FakeUnit::profileFor(d.id);
+        TEST_ASSERT_EQUAL_STRING(d.id, p.softwareId);
+        unit.board(p);
+        memcpy(unit.ram + p.dhw.slotA, d.records, 20);
+        unit.memory[278] = d.mode278;
+        unit.memory[374] = d.mode374;
+        unit.memory[366] = d.m366;
+        unit.memory[367] = d.m367;
+        unit.memory[372] = d.m372;
+        unit.memory[373] = d.m373;
+        unit.setWord(p.dhw.ramA, d.dhwA << 8);
+        unit.setWord(p.dhw.ramB, d.dhwB << 8);
+        unit.setWord(p.lwt.ramA, d.lwtA << 8);
+        unit.setWord(p.lwt.ramB, d.lwtB << 8);
+        unit.setFloat(p.limit.ramKw, d.kw);
+        unit.ram[p.limit.ramAmp] = d.amp;
+        CurveControl c = fresh(CONTROL_LWT);
+        c.ramOnly = true;
+        TEST_ASSERT_TRUE_MESSAGE(c.identify(1000), d.id);
+        TEST_ASSERT_EQUAL(25, c.minTarget);
+        TEST_ASSERT_EQUAL(d.lwtMax, c.maxTarget);
+        TEST_ASSERT_EQUAL(d.lwtA, c.savedA);
+        TEST_ASSERT_EQUAL(d.lwtB, c.savedB);
+        CurveControl h = fresh();
+        TEST_ASSERT_FALSE(h.identify(1000)); // both tanks are on a fixed setpoint
+        TEST_ASSERT_EQUAL(CONTROL_NOT_CURVE_MODE, h.status);
+        unit.memory[278] |= 1;
+        TEST_ASSERT_TRUE(h.identify(2000));
+        TEST_ASSERT_EQUAL(d.dhwA, h.savedA);
+        TEST_ASSERT_EQUAL(d.dhwB, h.savedB);
+        LimitControl l = freshLimit();
+        TEST_ASSERT_TRUE(l.identify(1000));
+        TEST_ASSERT_EQUAL(LIMIT_POWER, l.kind);
+        TEST_ASSERT_EQUAL_FLOAT(d.kw, l.limit);
+        TEST_ASSERT_EQUAL(0, unit.ramWrites + unit.memoryWrites);
+    }
+}
+
+// 66F2, the ground-source sibling of 76F2: the bytes of an owner's dump (#742). The range records sit 7 below
+// 76F2's and the memory holds the curves at the usual indexes; with that unit's settings the leaving water target
+// is ready (24..45 for a value saved in the memory, the unit's own 24..65 when held in the RAM), the hot water one
+// is not (its tank is on a fixed setpoint), the power limit is not mapped and the meter reads. Nothing is written
+// anywhere but the two curve words.
+void test_software_66F2_from_its_owners_dump()
+{
+    const ControlProfile &p = FakeUnit::profileFor("66F2");
+    TEST_ASSERT_EQUAL_STRING("66F2", p.softwareId);
+    unit.hasL = false;
+    unit.reg60[15] = 0x66;
+    unit.reg60[14] = 0xF2;
+    memset(unit.ram, 0, sizeof(unit.ram));
+    memset(unit.memory, 0, sizeof(unit.memory));
+    const uint8_t records[20] = {0xFF, 0x00, 0x1A, 0x23, 0x08, 0xFF, 0x00, 0x10, 0x2D, 0x08,
+                                 0xFF, 0x00, 0x2A, 0x18, 0x08, 0xFF, 0x00, 0x16, 0x18, 0x08};
+    memcpy(unit.ram + 0x2BEA, records, sizeof(records));
+    unit.memory[278] = 0x0A;
+    unit.memory[366] = 0x2B;
+    unit.memory[367] = 0x3F;
+    unit.memory[372] = 0x2F;
+    unit.memory[373] = 0x1B;
+    unit.memory[374] = 0x77;
+    unit.setWord(0x15A4, 45 << 8);
+    unit.setWord(0x15E2, 60 << 8);
+    unit.setWord(0x15A6, 30 << 8);
+    unit.setWord(0x15E4, 35 << 8);
+    unit.setWord(0x103C, 48 << 8);
+    unit.setWord(0x10A0, 0x21D9); // 33.85
+    unit.setU32(0x084E, 99120);
+
+    CurveControl lwt = fresh(CONTROL_LWT);
+    TEST_ASSERT_TRUE(lwt.identify(1000));
+    TEST_ASSERT_EQUAL_STRING("66F2", lwt.softwareId);
+    TEST_ASSERT_EQUAL(30, lwt.target);
+    TEST_ASSERT_EQUAL(35, lwt.targetLo);
+    TEST_ASSERT_EQUAL(33, lwt.effective);
+    TEST_ASSERT_EQUAL(24, lwt.minTarget);
+    TEST_ASSERT_EQUAL(45, lwt.maxTarget);
+    TEST_ASSERT_EQUAL(30, lwt.savedA); // the memory's curve, decoded with the ranges read
+    TEST_ASSERT_EQUAL(35, lwt.savedB);
+
+    CurveControl held = fresh(CONTROL_LWT);
+    held.ramOnly = true;
+    TEST_ASSERT_TRUE(held.identify(1000));
+    TEST_ASSERT_EQUAL(24, held.minTarget);
+    TEST_ASSERT_EQUAL(65, held.maxTarget);
+    held.request(32);
+    held.tick(2000);
+    TEST_ASSERT_EQUAL(32 << 8, unit.word(0x15A6));
+    TEST_ASSERT_EQUAL(32 << 8, unit.word(0x15E4));
+    TEST_ASSERT_EQUAL(32, held.held);
+    TEST_ASSERT_EQUAL(0, unit.memoryWrites);
+    TEST_ASSERT_EQUAL(0, unit.badWrites);
+
+    CurveControl dhw = fresh();
+    TEST_ASSERT_FALSE(dhw.identify(1000));
+    TEST_ASSERT_EQUAL(CONTROL_NOT_CURVE_MODE, dhw.status); // that tank is on a fixed setpoint
+    unit.memory[278] = 0x0B;
+    TEST_ASSERT_TRUE(dhw.identify(2000));
+    TEST_ASSERT_EQUAL(45, dhw.minTarget);
+    TEST_ASSERT_EQUAL(60, dhw.maxTarget);
+    TEST_ASSERT_EQUAL(45, dhw.savedA);
+    TEST_ASSERT_EQUAL(60, dhw.savedB);
+
+    LimitControl l = freshLimit();
+    TEST_ASSERT_FALSE(l.identify(1000));
+    TEST_ASSERT_EQUAL(CONTROL_UNSUPPORTED, l.status);
+
+    MeterReader m;
+    m.exchange = fakeExchange;
+    m.tick(1000);
+    TEST_ASSERT_TRUE(m.known);
+    TEST_ASSERT_EQUAL_UINT32(99120, m.heatKWh);
+    TEST_ASSERT_FALSE(m.counterMapped(8));
+    TEST_ASSERT_EQUAL(2, unit.ramWrites); // the two curve words of the held target, nothing else
+}
+
+// A board without the 'L' command that says nothing to it, and nothing to what comes right behind (an owner's
+// unit read through its bi-zone module, #604): registry 0x60 is asked after a pause, and a second time after a
+// longer one when the first was not enough.
+void test_a_board_deaf_after_the_software_command_is_asked_again_after_a_pause()
+{
+    unit.board(FakeUnit::profileFor("76F2"));
+    unit.silentL = true;
+    unit.deafFor = CONTROL_ID_PAUSE_MS;
+    CurveControl c = fresh();
+    TEST_ASSERT_FALSE(c.identify(1000)); // without a way to wait, as before: no answer
+    TEST_ASSERT_EQUAL(CONTROL_NO_ANSWER, c.status);
+    TEST_ASSERT_EQUAL(0, c.idCommandBytes);
+    TEST_ASSERT_EQUAL(0, c.idRegistryBytes);
+
+    unit.deafLeft = 0;
+    CurveControl d = fresh();
+    d.pause = fakePause;
+    TEST_ASSERT_TRUE(d.identify(1000));
+    TEST_ASSERT_EQUAL_STRING("76F2", d.softwareId);
+    TEST_ASSERT_EQUAL(CONTROL_ID_PAUSE_MS, unit.paused);
+
+    // a board that needs longer: the second question finds it
+    unit.paused = 0;
+    unit.deafFor = CONTROL_ID_PAUSE_MS + CONTROL_ID_RETRY_PAUSE_MS;
+    CurveControl e = fresh();
+    e.pause = fakePause;
+    TEST_ASSERT_TRUE(e.identify(1000));
+    TEST_ASSERT_EQUAL_STRING("76F2", e.softwareId);
+    TEST_ASSERT_EQUAL(CONTROL_ID_PAUSE_MS + CONTROL_ID_RETRY_PAUSE_MS, unit.paused);
+
+    // and one that stays silent: two questions, then no answer, with what came back kept for the event
+    unit.paused = 0;
+    unit.deafFor = 60000;
+    int before = unit.registryReads;
+    CurveControl f = fresh();
+    f.pause = fakePause;
+    TEST_ASSERT_FALSE(f.identify(1000));
+    TEST_ASSERT_EQUAL(CONTROL_NO_ANSWER, f.status);
+    TEST_ASSERT_EQUAL(2, unit.registryReads - before);
+    TEST_ASSERT_EQUAL(0, f.idRegistryBytes);
+    TEST_ASSERT_EQUAL(0, unit.ramWrites + unit.memoryWrites);
+}
+
+// Once the word of a known software came from registry 0x60, the board is asked that registry first and the
+// command it does not know is not sent again. A word that is no software known here does not earn that: a newer
+// unit whose first replies were lost gives one too, and is asked the command at the next identification.
+void test_a_known_board_without_the_L_command_is_not_sent_it_again()
+{
+    unit.board(FakeUnit::profileFor("76F2"));
+    unit.silentL = true;
+    unit.deafFor = CONTROL_ID_PAUSE_MS;
+    CurveControl c = fresh();
+    c.pause = fakePause;
+    TEST_ASSERT_TRUE(c.identify(1000));
+    int commands = unit.softwareCommands;
+    unit.paused = 0;
+    TEST_ASSERT_TRUE(c.identify(1000 + CONTROL_CHECK_INTERVAL_MS));
+    TEST_ASSERT_EQUAL(commands, unit.softwareCommands);
+    TEST_ASSERT_EQUAL(0, unit.paused);
+    TEST_ASSERT_EQUAL_STRING("76F2", c.softwareId);
+
+    // a unit with the command, whose reply was lost at the first identification: registry 0x60 answered with a word
+    // that is no software of the older boards
+    unit.reset();
+    unit.reg60[15] = 0x45;
+    unit.reg60[14] = 0x62;
+    unit.loseReplies = 2; // the command and its second try
+    CurveControl n = fresh();
+    n.pause = fakePause;
+    TEST_ASSERT_FALSE(n.identify(1000));
+    TEST_ASSERT_EQUAL_STRING("4562", n.softwareId);
+    TEST_ASSERT_TRUE(n.identify(31000));
+    TEST_ASSERT_EQUAL_STRING("18002904", n.softwareId);
+}
+
+// The hold is part of what Home Assistant is told: setting it asks for a publication, as the applied curve
+// does. It was published one request late (#604).
+void test_a_new_hold_is_published()
+{
+    CurveControl c = fresh();
+    c.ramOnly = true;
+    TEST_ASSERT_TRUE(c.identify(1000));
+    c.changed = false;
+    c.setHeld(50);
+    TEST_ASSERT_TRUE(c.changed);
+    c.changed = false;
+    c.setHeld(50); // the same hold: nothing new to tell
+    TEST_ASSERT_FALSE(c.changed);
+    c.setHeld(-1);
+    TEST_ASSERT_TRUE(c.changed);
+}
+
+// A counter keeps its value while it is read again: it was marked unknown before each read, and a status built
+// on another task meanwhile published null for it (#732). Still unknown once a read has failed.
+static MeterReader *watched = nullptr;
+static bool knownDuringRead = true;
+static size_t watchingExchange(const uint8_t *frame, size_t len, uint8_t *reply, size_t maxLen, unsigned long)
+{
+    if (watched != nullptr && len == 5 && frame[1] == 0x52 && !watched->counterKnown[0])
+        knownDuringRead = false;
+    return unit.exchange(frame, len, reply, maxLen);
+}
+
+void test_a_counter_stays_known_while_it_is_read_again()
+{
+    const ControlProfile &p = FakeUnit::profileFor("18002904");
+    unit.setU32(p.ramHeatKwh, 79084); // a meter that has loaded its count: the counters are read with it
+    unit.setU32(p.counters.hoursHeating, 3240);
+    MeterReader m;
+    m.exchange = fakeExchange;
+    m.tick(1000);
+    TEST_ASSERT_TRUE(m.counterKnown[0]);
+    watched = &m;
+    knownDuringRead = true;
+    m.exchange = watchingExchange;
+    unit.setU32(p.counters.hoursHeating, 3241);
+    m.tick(62000);
+    watched = nullptr;
+    TEST_ASSERT_TRUE(knownDuringRead);
+    TEST_ASSERT_EQUAL_UINT32(3241, m.counter[0]);
+    m.exchange = fakeExchange;
+    unit.answer = false;
+    m.tick(123000);
+    TEST_ASSERT_FALSE(m.counterKnown[0]);
 }
 
 // The unit's own energy meter where the profile knows its address: a 32-bit count read once a minute, unknown
@@ -2153,7 +2566,7 @@ void test_every_mapped_software_reads_its_meter_and_counters()
         }
         TEST_ASSERT_EQUAL(0, unit.ramWrites + unit.memoryWrites);
     }
-    TEST_ASSERT_EQUAL(17, mapped); // the Hybrid (9051), 20007902, 17014004 and 17014002 included
+    TEST_ASSERT_EQUAL(21, mapped); // the Hybrid (9051), 20007902, 17014004, 17014002, 66F2 and 9652 included
 }
 
 // 20002203: the heat produced, the compressor and pump hours and the compressor starts of the interface, 32-bit
@@ -2287,7 +2700,9 @@ void test_the_energy_of_each_mode_is_read_on_20002203()
             continue;
         for (size_t i = 5; i < 8; i++)
             TEST_ASSERT_EQUAL_MESSAGE(q.ramHeatKwh != 0, unitCounterAddress(q.counters, i) != 0, q.softwareId);
-        TEST_ASSERT_EQUAL_MESSAGE(q.ramHeatKwh != 0, unitCounterAddress(q.counters, 8) != 0, q.softwareId);
+        // 66F2: the word of the electricity total reads 0 in every dump of the one unit seen, so it is left out
+        bool noElectricity = strcmp(q.softwareId, "66F2") == 0;
+        TEST_ASSERT_EQUAL_MESSAGE(q.ramHeatKwh != 0 && !noElectricity, unitCounterAddress(q.counters, 8) != 0, q.softwareId);
         for (size_t i = 9; i < UNIT_COUNTER_BOILER; i++)
             TEST_ASSERT_EQUAL_UINT16(0, unitCounterAddress(q.counters, i));
     }
@@ -2529,6 +2944,14 @@ int main(int, char **)
     RUN_TEST(test_power_limit_restored_and_current_kind);
     RUN_TEST(test_power_limit_on_every_mapped_board);
     RUN_TEST(test_a_board_without_the_L_command_is_identified_by_registry_0x60);
+    RUN_TEST(test_the_memory_is_read_in_the_ram_when_its_command_gets_no_answer);
+    RUN_TEST(test_software_1900C604_and_23001602_from_their_owners_dumps);
+    RUN_TEST(test_software_66F2_from_its_owners_dump);
+    RUN_TEST(test_software_9652_from_its_owners_dumps);
+    RUN_TEST(test_a_board_deaf_after_the_software_command_is_asked_again_after_a_pause);
+    RUN_TEST(test_a_known_board_without_the_L_command_is_not_sent_it_again);
+    RUN_TEST(test_a_new_hold_is_published);
+    RUN_TEST(test_a_counter_stays_known_while_it_is_read_again);
     RUN_TEST(test_the_unit_energy_meter_is_read_where_mapped);
     RUN_TEST(test_the_unit_model_name_is_read_from_the_memory);
     RUN_TEST(test_every_mapped_software_reads_its_meter_and_counters);

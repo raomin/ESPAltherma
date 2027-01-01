@@ -33,12 +33,17 @@ h2 .n{display:inline-grid;place-items:center;width:30px;height:30px;border-radiu
 .card{background:var(--card);border-radius:var(--r);box-shadow:var(--shadow);padding:22px 24px;margin-bottom:16px}
 .card>p{margin:10px 0 0}
 .boards{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px}
-.board{display:flex;flex-direction:column;align-items:flex-start;border:0;border-radius:14px;padding:12px 14px;cursor:pointer;background:var(--soft);text-align:left;font:inherit;color:inherit}
+.board{display:flex;flex-direction:column;border-radius:14px;background:var(--soft)}
+.board button{flex:1;display:flex;gap:11px;align-items:flex-start;border:0;border-radius:14px;padding:12px 14px;cursor:pointer;background:none;text-align:left;font:inherit;color:inherit}
+.board img{flex:none;width:52px;height:52px;border-radius:10px;background:#fff}
 .board b{display:block;font-weight:600}
-.board span{font-size:13px;line-height:1.4;margin-top:3px;color:var(--ink2)}
+.board .txt span:not(.tag){display:block;font-size:13px;line-height:1.4;margin-top:3px;color:var(--ink2)}
+.board a{align-self:flex-start;margin:-4px 14px 11px 77px;font-size:13px}
+.board .tag{display:inline-block;margin-top:6px;padding:1px 7px;border-radius:6px;background:var(--note-bg);color:var(--note);font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase}
 .board:hover{box-shadow:inset 0 0 0 1.5px var(--line)}
 .board.on{background:var(--ink);color:var(--card)}
-.board.on span{color:inherit;opacity:.75}
+.board.on .txt span:not(.tag){color:inherit;opacity:.75}
+.board.on a{color:inherit}
 .muted{color:var(--ink2);font-size:14px}
 .note{display:flex;gap:10px;align-items:center;padding:12px 16px;border-radius:16px;background:var(--note-bg);color:var(--note);font-size:14.5px}
 svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
@@ -91,12 +96,13 @@ footer a{color:inherit}
     <table>
       <thead><tr><th translate="no">X10A</th><th>Board</th></tr></thead>
       <tbody>
-        <tr><td translate="no">1 · 5V</td><td><span translate="no">5V / VIN</span> <span class="muted">(can power the board)</span></td></tr>
+        <tr id="row5v"><td translate="no">1 · 5V</td><td><span translate="no">5V / VIN</span> <span class="muted">(can power the board)</span></td></tr>
         <tr><td translate="no">2 · TX</td><td translate="no">GPIO <b id="pinRx">16</b> <span class="muted">(RX)</span></td></tr>
         <tr><td translate="no">3 · RX</td><td translate="no">GPIO <b id="pinTx">17</b> <span class="muted">(TX)</span></td></tr>
         <tr><td translate="no">5 · GND</td><td><span translate="no">GND</span> <span class="muted">(always connect it, even when powered by USB)</span></td></tr>
       </tbody>
     </table>
+    <p class="muted" data-th>The X10A port works at 5 V and the ESP32 at 3.3 V. In practice the boards run without a converter; with a level shifter on the heat pump's TX line you are on the safe side.</p>
     <p class="muted" data-th>The pins can be changed later in the web interface (Settings). ROTEX units with an 8-pin X10A: see the <a href="https://github.com/raomin/ESPAltherma#8-pin-x10a-connection">wiring guide</a>.</p>
   </div>
 
@@ -159,6 +165,8 @@ async function select(i) {
   button.manifest = 'manifest-' + board.id + '.json';
   document.getElementById('pinRx').textContent = board.rx;
   document.getElementById('pinTx').textContent = board.tx;
+  // A board fed by its Ethernet cable or USB, with no 5V pin next to its serial ones: that wire stays off
+  document.getElementById('row5v').classList.toggle('hidden', !!board.no5v);
   // Native-USB chips re-enumerate after the flash, and the installer loses the port before the WiFi step
   document.getElementById('usbNote').classList.toggle('hidden', !/S3|C3|C6/.test(board.chip));
   // The update file of this board, on this same site (the release, or the preview of the beta branch)
@@ -176,12 +184,30 @@ function renderBoards() {
   const list = document.getElementById('boards');
   list.replaceChildren();
   boards.forEach((b, i) => {
-    const el = document.createElement('button');
+    const el = document.createElement('div');
     el.className = 'board';
-    el.innerHTML = '<b translate="no"></b><span></span>';
+    el.innerHTML = '<button type="button"><span class="txt"><b translate="no"></b><span></span></span></button>';
+    const btn = el.querySelector('button');
+    if (b.img) { // a picture of the board, for the ones that look like nothing else
+      const im = document.createElement('img');
+      im.src = b.img; im.alt = ''; im.width = im.height = 52; im.loading = 'lazy';
+      btn.prepend(im);
+    }
     el.querySelector('b').textContent = b.name;
-    el.querySelector('span').textContent = t(b.note);
-    el.onclick = () => select(i);
+    el.querySelector('.txt span').textContent = t(b.note);
+    if (b.untested) { // a board nobody here has: its firmware builds, and has not run on one
+      const tag = document.createElement('span');
+      tag.className = 'tag';
+      tag.textContent = t('Not tested');
+      el.querySelector('.txt').append(tag);
+    }
+    btn.onclick = () => select(i);
+    if (b.link) {
+      const a = document.createElement('a');
+      a.href = b.link; a.target = '_blank'; a.rel = 'noopener';
+      a.textContent = t('Product page');
+      el.append(a);
+    }
     list.append(el);
   });
   if (boards.length) select(current);

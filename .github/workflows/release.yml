@@ -4,12 +4,15 @@ name: Release
 # the installer (flasher/ with its firmwares) on Cloudflare Pages: https://espaltherma.pages.dev
 # The demo of the web interface (demo/, scripts/build_demo.py) is published with it, at /demo/.
 # GitHub Pages is left to main.
-# A tag with a suffix (v2.0.0-beta.1) makes a pre-release, never shown as the repository's latest release.
+# A tag with a suffix (v2.1.0-beta.1) makes a pre-release, never shown as the repository's latest release, and its
+# installer is published at https://preview.espaltherma.pages.dev only: every board asks espaltherma.pages.dev for
+# its updates, so a beta published there would be offered to all of them. A board gets it from the preview's own
+# installer, or with "Development builds" ticked on the update page.
 # The firmwares must be served by the installer's own site: ESP Web Tools downloads them with fetch(), and
 # release assets are not served with CORS headers.
 # Repository secrets: CLOUDFLARE_API_TOKEN (permission Cloudflare Pages: Edit) and CLOUDFLARE_ACCOUNT_ID.
-# Run by hand (workflow_dispatch), it publishes a preview at https://preview.espaltherma.pages.dev instead. A tag
-# publishes the preview too, so the development builds of the web update are never older than the latest release.
+# Run by hand (workflow_dispatch), it publishes that preview as well. A tag without a suffix
+# publishes both, so the development builds of the web update are never older than the latest release.
 
 on:
   push:
@@ -70,9 +73,9 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy flasher --project-name espaltherma --branch ${{ startsWith(github.ref, 'refs/tags/') && 'main' || 'preview' }} --commit-dirty=true
-      - name: Publish the same installer as the preview (on a tag)
-        if: startsWith(github.ref, 'refs/tags/')
+          command: pages deploy flasher --project-name espaltherma --branch ${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-') && 'main' || 'preview' }} --commit-dirty=true
+      - name: Publish the same installer as the preview (on a release)
+        if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
         uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}

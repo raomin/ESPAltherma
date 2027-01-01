@@ -10,6 +10,7 @@ const char *haDeviceId = "espaltherma-mqtt-discovery";
 const char *haDeviceName = "Daikin Altherma via ESPAltherma";
 const char *haDeviceModel = "Altherma";
 const char *haAttrTopic = "espaltherma/ATTR";
+const char *haLwtTopic = "espaltherma/LWT";
 const char *haHostname = "ESPAltherma";
 
 // The board's name on the network is free text ("Heat pump cellar" is one): only a name made of letters, digits,
@@ -37,9 +38,14 @@ static std::string discoveryStart(const char *model)
            "\",\"sw\":\"" ESPALTHERMA_VERSION "\",\"url\":\"https://github.com/raomin/ESPAltherma/\"},\"cmps\":{";
 }
 
+// Availability is given once at the root: Home Assistant merges the shared options into every
+// component, so each entity follows the will on the LWT topic instead of keeping its last reading
+// on screen after the board goes away.
 static std::string discoveryEnd()
 {
-    return std::string("},\"stat_t\":\"") + haAttrTopic + "\",\"qos\": 2}";
+    return std::string("},\"avty_t\":\"") + haLwtTopic +
+           "\",\"pl_avail\":\"Online\",\"pl_not_avail\":\"Offline\""
+           ",\"stat_t\":\"" + haAttrTopic + "\",\"qos\": 2}";
 }
 
 #define ESP_SENSOR_M5BATV 999
@@ -88,7 +94,7 @@ static size_t streamDiscovery(size_t count,Read read,const char *model,Discovery
     // Hardcoded ESP diagnostic sensors.
     s = makeSensorJson(wifi_rssi, true);
     emit(s.data(), s.size());
-#if defined(ARDUINO_M5Stick_C)
+#if defined(ARDUINO_M5Stick_C) || defined(ARDUINO_M5Stick_S3)
     // Battery voltage: only the M5StickC boards (all three build with ARDUINO_M5Stick_C) publish it. Announced on
     // other boards, Home Assistant logs a template warning at every reading.
     s = "," + makeSensorJson(battery_voltage, true);

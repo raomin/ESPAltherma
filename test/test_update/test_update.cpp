@@ -28,6 +28,16 @@ void test_version_rank(void)
     TEST_ASSERT_FALSE(versionRank(nullptr, r));
 }
 
+// A board that cannot reach the site: an hour, six hours, then once a day, where it tried every hour for ever
+void test_a_failed_check_is_tried_again_less_and_less_often(void)
+{
+    TEST_ASSERT_EQUAL_UINT32(UPDATE_CHECK_RETRY_MS, updateRetryDelay(0)); // no room for the call: the next hour
+    TEST_ASSERT_EQUAL_UINT32(UPDATE_CHECK_RETRY_MS, updateRetryDelay(1));
+    TEST_ASSERT_EQUAL_UINT32(6UL * UPDATE_CHECK_RETRY_MS, updateRetryDelay(2));
+    TEST_ASSERT_EQUAL_UINT32(UPDATE_CHECK_EVERY_MS, updateRetryDelay(3));
+    TEST_ASSERT_EQUAL_UINT32(UPDATE_CHECK_EVERY_MS, updateRetryDelay(50));
+}
+
 void test_newer_by_version(void)
 {
     TEST_ASSERT_TRUE(updateNewer("2.0.0-beta.19", 0, "2.0.0-beta.18", 0));
@@ -103,5 +113,6 @@ int main(int argc, char **argv)
     RUN_TEST(test_a_version_is_letters_digits_dots_and_dashes);
     RUN_TEST(test_development_builds_are_not_offered);
     RUN_TEST(test_upload_in_progress);
+    RUN_TEST(test_a_failed_check_is_tried_again_less_and_less_often);
     return UNITY_END();
 }

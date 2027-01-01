@@ -31,6 +31,7 @@ struct AppConfig
   char wifiPwd[65];
   bool staticIp;
   uint32_t ip, gateway, subnet, dns1, dns2;
+  uint8_t wifiTxPower; // transmit power in quarters of a dBm (0: the board's default)
   char hostname[33];
   char ntpServer[65]; // time server (empty: pool.ntp.org and time.google.com), for a network without Internet
   char lang[6]; // web interface and sensor names: "" follows the browser (sensor names in English), or "fr", "de"...
@@ -226,6 +227,12 @@ static uint32_t ipFromString(const char *s)
   return (uint32_t)ip;
 }
 
+// The transmit powers offered, in quarters of a dBm as the radio's driver takes them (wifi_power_t): 8.5 to 19.5 dBm
+static bool wifiTxPowerValid(int quarters)
+{
+  return quarters == 0 || quarters == 34 || quarters == 44 || quarters == 52 || quarters == 60 || quarters == 68 || quarters == 78;
+}
+
 // Settings/backups omit passwords and device runtime. Only internal NVS persistence opts into both.
 void configToJson(const AppConfig &c, JsonDocument &doc, bool includeSecrets, bool includeRuntime = false)
 {
@@ -239,6 +246,7 @@ void configToJson(const AppConfig &c, JsonDocument &doc, bool includeSecrets, bo
   wifi["subnet"] = ipToString(c.subnet);
   wifi["dns1"] = ipToString(c.dns1);
   wifi["dns2"] = ipToString(c.dns2);
+  wifi["tx_power"] = c.wifiTxPower / 4.0; // dBm, 0: the board's default
   doc["hostname"] = c.hostname;
   doc["ntp"] = c.ntpServer;
   doc["lang"] = c.lang;
@@ -402,6 +410,12 @@ void configFromJson(AppConfig &c, JsonVariantConst src, bool includeRuntime = fa
   readIp(wifi["subnet"], c.subnet);
   readIp(wifi["dns1"], c.dns1);
   readIp(wifi["dns2"], c.dns2);
+  if (wifi["tx_power"].is<float>())
+  {
+    float quarters = wifi["tx_power"].as<float>() * 4;
+    if (quarters >= 0 && quarters <= 78 && wifiTxPowerValid((int)quarters))
+      c.wifiTxPower = (uint8_t)quarters;
+  }
   readStr(src["hostname"], c.hostname, sizeof(c.hostname));
   readStr(src["ntp"], c.ntpServer, sizeof(c.ntpServer));
   readStr(src["lang"], c.lang, sizeof(c.lang));

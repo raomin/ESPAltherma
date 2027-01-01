@@ -83,7 +83,7 @@ class Device:
         self.leave_out = set(leave_out)  # labels not selected: a unit without a hot water tank or room thermostat
         self.lock = threading.Lock()
         self.config = {
-            "wifi": {"ssid": "" if fresh else "HomeWiFi", "has_pwd": not fresh, "static": False, "ip": "", "gateway": "", "subnet": "", "dns1": "", "dns2": ""},
+            "wifi": {"ssid": "" if fresh else "HomeWiFi", "has_pwd": not fresh, "static": False, "ip": "", "gateway": "", "subnet": "", "dns1": "", "dns2": "", "tx_power": 0},
             "hostname": "ESPAltherma",
             "mqtt": {"server": "" if fresh else "192.168.1.10", "port": 1883, "user": "", "tls": False, "client_id": "ESPAltherma-dev", "base_topic": "espaltherma", "has_pwd": False},
             "hp": {"protocol": "I", "frequency": 30000, "rx": 16, "tx": 17, "model": "" if fresh else MODELS[0][0], "confirmed": False, "detected_key": "", "labels": []},

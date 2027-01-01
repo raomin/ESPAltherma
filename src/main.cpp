@@ -1,4 +1,4 @@
-#if defined(ARDUINO_M5Stick_C_Plus2) || defined(ARDUINO_M5Stick_C_Plus) || defined(ARDUINO_M5Stick_C) || defined(ARDUINO_M5Stack_Tough)
+#if defined(ARDUINO_M5Stick_C_Plus2) || defined(ARDUINO_M5Stick_C_Plus) || defined(ARDUINO_M5Stick_C) || defined(ARDUINO_M5Stack_Tough) || defined(ARDUINO_M5Stick_S3)
 #include <M5Unified.h>
 #else
 #include <Arduino.h>
@@ -27,6 +27,7 @@
 #include "unitsettings.h"
 #include "diii_comm.h"
 #include "stats.h"
+#include "limitwatch.h"
 #include "survey.h"
 #include "catalog.h"
 #include "detect.h"
@@ -86,7 +87,7 @@ void valuesLock() { xSemaphoreTake(valuesMutex, portMAX_DELAY); }
 void valuesUnlock() { xSemaphoreGive(valuesMutex); }
 volatile bool cycleReady = false;
 
-#if defined(ARDUINO_M5Stick_C_Plus2) || defined(ARDUINO_M5Stick_C_Plus) || defined(ARDUINO_M5Stick_C) || defined(ARDUINO_M5Stack_Tough)
+#if defined(ARDUINO_M5Stick_C_Plus2) || defined(ARDUINO_M5Stick_C_Plus) || defined(ARDUINO_M5Stick_C) || defined(ARDUINO_M5Stack_Tough) || defined(ARDUINO_M5Stick_S3)
 #define HAS_M5_SCREEN
 long LCDTimeout = 40000;//Keep screen ON for 40s then turn off. ButtonA will turn it On again.
 #endif
@@ -161,6 +162,11 @@ boolean display_sleeping = false;
 void wakeScreen()
 {
   M5.Display.wakeup();
+  if (display_sleeping)
+  { // nothing was drawn while it slept (mqttserial.h): the log starts again on a clean screen
+    M5.Lcd.fillScreen(TFT_BLACK);
+    M5.Lcd.setCursor(0, 0);
+  }
   M5.Display.setBrightness(SCREEN_BRIGHTNESS);
   LCDTimeout = millis() + 30000;
   display_sleeping = false;
@@ -192,7 +198,8 @@ void handleScreen(){}
 void extraLoop()
 {
   LOOP_STAGE("MQTT receive");
-  client.loop();
+  if (!mqttDiscoverySending()) // it may answer, or send the keep-alive
+    client.loop();
   LOOP_STAGE("ArduinoOTA");
   ArduinoOTA.handle();
   while (busy)
@@ -310,6 +317,11 @@ static void m5Begin()
 {
   auto cfg = M5.config();
   cfg.internal_rtc = false;
+#ifdef ARDUINO_M5Stick_S3
+  // The StickS3's 5 V pins (top header and Grove port) are outputs unless told otherwise: the stick would feed its
+  // own 5 V into the X10A supply it is powered from. As inputs, they take that supply in.
+  cfg.output_power = false;
+#endif
   M5.begin(cfg);
 }
 #endif
@@ -333,7 +345,7 @@ void setupScreen(){
   M5.Lcd.setFont(&Font0);
   M5.Lcd.setTextColor(TFT_GREEN);
 
-#elif defined(ARDUINO_M5Stick_C_Plus2)
+#elif defined(ARDUINO_M5Stick_C_Plus2) || defined(ARDUINO_M5Stick_S3)
   m5Begin();
   M5.Lcd.setRotation(1);
   M5.Lcd.setBrightness(127);
@@ -479,6 +491,13 @@ void layoutFeedSurvey()
       layoutCycle.add(r.id, r.payload, r.len);
   }
   layoutCheck();
+}
+
+// The wait between two questions of an identification (control.h), on the heat pump task: the serial line is free
+// meanwhile
+static void x10aPause(unsigned long ms)
+{
+  delay(ms);
 }
 
 // The X10A commands sent outside the controls (the survey's two reads, the memory reads of the diagnostics): the
@@ -940,6 +959,12 @@ static void statsUpdate()
     stats.noReading();
   else
     stats.update(in, statsEpoch(), millis() / 1000);
+  if (stats.heaterNotHeating)
+  {
+    stats.heaterNotHeating = false;
+    mqttSerial.println("Backup heater reported on with no rise in the leaving water: not counted in the statistics");
+    eventAddf("Backup heater on, water not heated: not counted (none fitted? steps to 0)");
+  }
 }
 
 // The statistics as ATTR keys, in the order of STATS_LABELS; null when not known. The "Stats:" prefix keeps them
@@ -1003,10 +1028,36 @@ static size_t valuesMessageRoom()
   return mqttJsonRoomRounded(room);
 }
 
+// The power limit that keeps the unit from heating (limitwatch.h), from the values of this poll. The thermostat
+// and the compressor's speed must be among the selected values; without them nothing is said.
+static void limitWatchUpdate()
+{
+  static LimitWatch watch;
+  bool stale = false;
+  float inv = statsValue({"INV frequency", "INV Comp. Frequency"}, &stale);
+  int asked = statsFlag({"I/U Thermostat ON/OFF", "Thermostat ON/OFF"}, &stale);
+  if (stale)
+    return; // not a reading of this cycle
+  bool limitOn = config.powerLimit && limitControl.status == CONTROL_READY && limitControl.on;
+  watch.update(limitOn, asked, inv, millis());
+  if (!watch.changed)
+    return;
+  watch.changed = false;
+  limitBlocked = watch.blocked;
+  limitControl.changed = true; // its attributes go out again
+  if (watch.blocked)
+  {
+    const char *unit = limitControl.kind == LIMIT_POWER ? "kW" : "A";
+    mqttSerial.printf("Power limit %.1f %s: heat asked for 15 min, the compressor has not started\n", limitControl.value, unit);
+    eventAddf("Power limit %.1f %s: heat asked for 15 min, compressor still at 0", limitControl.value, unit);
+  }
+}
+
 void publishValues()
 {
   valuesLock();
   statsUpdate();
+  limitWatchUpdate();
   if (config.oneValOneTopic)
   {
     valuesUnlock();
@@ -1016,7 +1067,7 @@ void publishValues()
         if (config.binaryAsNumber) {if (!strcmp(v,"ON")) v="1";else if (!strcmp(v,"OFF")) v="0";}
         char topic[128];
         int n=snprintf(topic,sizeof(topic),"%s%s",config.oneTopicPrefix,reading.label);
-        if (n>=0 && (size_t)n<sizeof(topic)) mqttPublish(topic,v);
+        if (n>=0 && (size_t)n<sizeof(topic)) {if (mqttFlowOpen()) mqttPublish(topic,v);}
         else mqttSerial.println("Value topic too long; publish skipped.");
       });
     valuesLock();
@@ -1144,6 +1195,7 @@ static void controlTick(CurveControl &c, bool enabled, const char *what)
   }
   if (c.exchange == nullptr)
     c.exchange = x10aExchange;
+  c.pause = x10aPause;
   c.setRamOnly(config.ctlRamOnly, millis()); // the MQTT attributes say it, and the range follows
   c.holdTimeoutMs = (unsigned long)config.ctlHoldMinutes * 60000UL;
   ControlStatus before = c.status;
@@ -1156,6 +1208,15 @@ static void controlTick(CurveControl &c, bool enabled, const char *what)
   }
   if (c.status != before)
     mqttSerial.printf("%s target control: %s (software %s)\n", what, controlStatusName(c.status), c.softwareId);
+  // A unit that gives no software id: what came back goes to the event history, once per start. An owner's unit
+  // read through a bi-zone module answers the registries and the memory reads, and not this (#604).
+  static bool idNoted = false;
+  if (c.status == CONTROL_NO_ANSWER && before != CONTROL_NO_ANSWER && !c.softwareId[0] && !idNoted)
+  {
+    idNoted = true;
+    eventAddf("No software id: command %d bytes, registry 0x60 %d bytes %02X %02X %02X %02X", c.idCommandBytes, c.idRegistryBytes,
+              c.idRegistryHead[0], c.idRegistryHead[1], c.idRegistryHead[2], c.idRegistryHead[3]);
+  }
   int k = c.kind;
   if (before != CONTROL_READY && c.status == CONTROL_READY && c.origA < 0 && config.ctlOrig[k][0] >= 0 &&
       strcmp(config.ctlOrigSw, c.softwareId) == 0)
@@ -1231,6 +1292,7 @@ static void limitTick()
   }
   if (c.exchange == nullptr)
     c.exchange = x10aExchange;
+  c.pause = x10aPause;
   ControlStatus before = c.status;
   c.tick(millis());
   if (c.status != before)
@@ -1289,6 +1351,7 @@ static void meterTick()
     return;
   if (m.exchange == nullptr)
     m.exchange = x10aExchange;
+  m.pause = x10aPause;
   ControlStatus before = m.status;
   bool hadModel = m.model[0] != 0;
   m.tick(millis());
@@ -1764,9 +1827,42 @@ void setup()
   mqttSerial.printf(" Last reset: %s%s%s\n", resetReasonName(), restartCause[0] ? ": " : "", restartCause);
 }
 
+#ifdef ARDUINO_M5Stack_ATOM
+#include "statusled.h"
+#define STATUS_LED_PIN 27 // the Atom Lite's RGB LED
+
+// The Atom's status light (statusled.h): it breathes blue when all is well, amber when the broker or the heat pump
+// does not answer, red without a network. Left alone when one of the configured pins is the LED's.
+static void statusLedLoop()
+{
+  static unsigned long last = 0;
+  static StatusLedColor shown = {0, 0, 0};
+  unsigned long now = millis();
+  if (now - last < 40)
+    return;
+  last = now;
+  for (int pin : {(int)config.rxPin, (int)config.txPin, (int)config.thermPin, (int)config.coolPin, (int)config.sg1Pin, (int)config.sg2Pin, (int)config.safetyPin})
+    if (pin == STATUS_LED_PIN)
+      return;
+  bool answers = false;
+  for (size_t i = 0; i < 32 && (uint8_t)registryIDs[i] != 0xFF; i++)
+    answers = answers || registryOk[i];
+  bool brokerWanted = config.mqttServer[0] != 0 && !config.mqttOff;
+  StatusLedState state = statusLedState(netPolicy.online(), brokerWanted, client.connected(), answers);
+  StatusLedColor c = statusLedColor(state, statusLedLevel(now));
+  if (c.r == shown.r && c.g == shown.g && c.b == shown.b)
+    return;
+  shown = c;
+  neopixelWrite(STATUS_LED_PIN, c.r, c.g, c.b);
+}
+#endif
+
 void loop()
 {
   watchdogLoop();
+#ifdef ARDUINO_M5Stack_ATOM
+  statusLedLoop();
+#endif
   LOOP_STAGE("Smart Grid timeout");
   sgTimeoutLoop();
   LOOP_STAGE("network");
@@ -1780,33 +1876,36 @@ void loop()
   webLoop();
   //The heat pump task does the querying, we publish its results
   extraLoop();
-  if (cycleReady && !webUpdateRunning()) // a poll under way when the upload began is published after it
+  if (cycleReady && !webUpdateRunning() && !mqttDiscoverySending()) // a poll under way when the upload began is published after it
   {
     cycleReady = false;
     LOOP_STAGE("publish values");
     publishValues();
     heapMark("first values published");
   }
-  if (surveyReady && client.connected())
+  if (surveyReady && mqttReady())
   {
     LOOP_STAGE("publish survey");
     publishSurvey();
     heapMark("survey published");
   }
-  if (discoveryDirty && client.connected())
+  if ((discoveryDirty || mqttDiscovery.due(millis())) && mqttReady())
   {
+    if (discoveryDirty)
+      mqttDiscovery.changed(); // until the broker has taken it, every connection starts with it
     discoveryDirty = false;
+    mqttDiscovery.disconnected(); // once for this connection, whatever comes of it
     LOOP_STAGE("HA discovery");
     publishHomeAssistantDeviceDiscovery();
     heapMark("Home Assistant discovery");
   }
-  if (fwUpdate.dirty && client.connected())
+  if (fwUpdate.dirty && mqttReady())
   {
     fwUpdate.dirty = false;
     LOOP_STAGE("update entity");
     publishUpdateEntity();
   }
-  if ((dhwControl.changed || lwtControl.changed || coolControl.changed || addControl.changed || limitControl.changed) && client.connected())
+  if ((dhwControl.changed || lwtControl.changed || coolControl.changed || addControl.changed || limitControl.changed) && mqttReady())
   {
     LOOP_STAGE("target controls state");
     if (dhwControl.changed)

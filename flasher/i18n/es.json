@@ -15,6 +15,7 @@
  "Board": "Placa",
  "(can power the board)": "(puede alimentar la placa)",
  "(always connect it, even when powered by USB)": "(conéctalo siempre, incluso con alimentación USB)",
+ "The X10A port works at 5 V and the ESP32 at 3.3 V. In practice the boards run without a converter; with a level shifter on the heat pump's TX line you are on the safe side.": "El puerto X10A trabaja a 5 V y el ESP32 a 3,3 V. En la práctica las placas funcionan sin convertidor; con un convertidor de nivel en la línea TX de la bomba de calor vas sobre seguro.",
  "The pins can be changed later in the web interface (Settings). ROTEX units with an 8-pin X10A: see the <a href=\"https://github.com/raomin/ESPAltherma#8-pin-x10a-connection\">wiring guide</a>.": "Los pines se pueden cambiar después en la interfaz web (Ajustes). Unidades ROTEX con X10A de 8 pines: consulta la <a href=\"https://github.com/raomin/ESPAltherma#8-pin-x10a-connection\">guía de cableado</a>.",
  "Finish in the web interface": "Termina en la interfaz web",
  "Open <a href=\"http://espaltherma.local\">http://espaltherma.local</a> (or the address shown by the installer).": "Abre <a href=\"http://espaltherma.local\">http://espaltherma.local</a> (o la dirección que muestra el instalador).",
@@ -31,8 +32,11 @@
  "ESP32-C6 DevKitC-1 and similar, experimental": "ESP32-C6 DevKitC-1 y similares, experimental",
  "ESP32-S3 DevKit and modules": "ESP32-S3 DevKit y módulos",
  "With screen, fits next to the board": "Con pantalla, cabe junto a la placa",
+ "With screen. X10A on G44 / G43 of the top header": "Con pantalla. X10A en G44 / G43 del conector superior",
  "Rugged, touch screen (Port B)": "Robusto, pantalla táctil (Port B)",
  "Tiny, no screen. X10A on the Grove port": "Diminuto, sin pantalla. X10A en el conector Grove",
- "Wired Ethernet, experimental. Flash it through a USB-serial adapter (IO0 to GND while powering up)": "Ethernet por cable, experimental. Se graba con un adaptador USB-serie (IO0 a GND al encender)",
- "Wired Ethernet / PoE, experimental. X10A on the UEXT connector": "Ethernet por cable / PoE, experimental. X10A en el conector UEXT"
+ "Product page": "Página del producto",
+ "Not tested": "No probado",
+ "Wired Ethernet. Flash it through a USB-serial adapter (IO0 to GND while powering up)": "Ethernet por cable. Se graba con un adaptador USB-serie (IO0 a GND al encender)",
+ "Wired Ethernet / PoE. X10A on the UEXT connector, without the 5V wire": "Ethernet por cable / PoE. X10A en el conector UEXT, sin el cable de 5V"
 }

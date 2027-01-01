@@ -34,9 +34,11 @@ And in Home Assistant, with the [ESPAltherma card](https://github.com/raomin/esp
 
 - **Installs from the browser**: no software to install, no file to edit, nothing to compile.
 - **Detects your heat pump** and reads its recommended values out of the box ([how it works](doc/how-it-works.md)).
-- **A web interface**: the live drawing, a setup wizard, the choice of values, diagnostics and updates. In English, French, German, Italian and Spanish.
+- **A web interface**: the live drawing, a setup wizard, the choice of values, diagnostics and updates. In English, French, German, Italian, Spanish and Dutch.
 - **Home Assistant** finds it by itself (MQTT discovery), with the sensor names in your language. Any other MQTT consumer works too.
-- **Controls** the heat pump as well: on/off through a relay, the Smart Grid inputs (relays too), and, on supported units, the hot water and leaving water targets.
+- **Energy and COP**: the heat produced, an estimate of the electricity, the COP and the compressor cycles of the day and, on many units, the lifetime counters the heat pump keeps itself.
+- **Controls** the heat pump as well: on/off through a relay, the Smart Grid inputs (relays too), and, on supported units, the hot water and leaving water targets and a power limit (experimental).
+- **Looks after itself**: it moves to your strongest Wi-Fi access point, tells you about new versions, goes back to the previous firmware when an update cannot get online, and keeps a history of what happened.
 
 Just an ESP32, no extra hardware. Wi-Fi, or wired Ethernet on the WT32-ETH01 and Olimex ESP32-PoE.
 
@@ -57,13 +59,13 @@ The complete list is the [definitions](definitions) folder: one file per series.
 ## What you need
 
 - A Daikin Altherma or Altherma-based heat pump (ROTEX, HOVAL Belaria...)
-- An ESP32. *I recommend an M5StickC (Plus, Plus2): it has an integrated display, a magnet, fits well next to the board and is properly isolated. But any ESP32 of the list below works.* The ESP8266 is not supported anymore: keep [ESPAltherma 1.x](https://github.com/raomin/ESPAltherma/tree/v1) on it.
+- An ESP32. *I recommend an M5StickC (Plus, Plus2) or an M5StickS3: it has an integrated display, a magnet, fits well next to the board and is properly isolated. But any ESP32 of the list below works.* The ESP8266 is not supported anymore: keep [ESPAltherma 1.x](https://github.com/raomin/ESPAltherma/tree/v1) on it.
 - A 5 pin JST EH 2.5 mm connector (or 4 Dupont wires M-F)
 - A USB data cable (some cables only charge), and Chrome or Edge on a computer. 
 
 *That's all!*
 
-Supported boards: ESP32 DevKit (and most ESP32 boards), ESP32-C3, ESP32-C6 (experimental), ESP32-S3, M5StickC, M5StickC Plus, M5StickC Plus2, M5Stack Tough, M5Stack Atom Lite, WT32-ETH01 and Olimex ESP32-PoE.
+Supported boards: ESP32 DevKit (and most ESP32 boards), ESP32-C3, ESP32-C6 (experimental), ESP32-S3, M5StickC, M5StickC Plus, M5StickC Plus2, M5StickS3, M5Stack Tough, M5Stack Atom Lite, WT32-ETH01 and Olimex ESP32-PoE. The Atom Lite has no screen: its light breathes blue when all is well, amber when the broker or the heat pump does not answer, red while the board has no network.
 
 ## Step 1: Installing the firmware
 
@@ -103,10 +105,13 @@ The RX and TX pins of each board:
 | ESP32 DevKit, ESP32-S3 | GPIO 16 | GPIO 17 |
 | ESP32-C3, ESP32-C6 | GPIO 4 | GPIO 5 |
 | M5StickC, M5StickC Plus, M5StickC Plus2 | G36 | G26 |
+| M5StickS3 | G44 (top header) | G43 (top header) |
 | M5Stack Tough | G36 (Port B) | G26 (Port B) |
 | M5Stack Atom Lite | G26 (Grove) | G32 (Grove) |
 | WT32-ETH01 | GPIO 5 (RXD) | GPIO 17 (TXD) |
 | Olimex ESP32-PoE | GPIO 36 (UEXT) | GPIO 4 (UEXT) |
+
+The Olimex ESP32-PoE takes its power from its Ethernet cable or USB, and its UEXT connector has no 5V pin: leave the 5V pin of the X10A unconnected, and connect the GND.
 
 > The pins can be changed later in the web interface (Settings → Heat pump connection).
 
@@ -136,7 +141,9 @@ Open `http://espaltherma.local`, or the address shown by the installer (and on t
 
 3. **Values.** The recommended values of your model are selected. Pick more (or less) in the **Values** tab, which also shows their current readings. *Try not to get everything: it would make a very big MQTT message.*
 
-Everything is configured at runtime and kept across updates. To protect the settings, set an admin password in Settings → This device.
+Everything is configured at runtime and kept across updates.
+
+**The admin password.** Without one, whatever reaches the web interface can change the settings, the firmware, the relays and the targets: a device of your network, a web page that a browser of your network is led to (it can be made to talk to the board), or someone within radio range once the board has been without its network for two minutes and opens its setup network, whose password is public. With an admin password, set in Settings → This device, each of these changes asks for the user name `admin` and that password; the readings stay visible without it. Set one if you share your network, or if you would rather not rely on it. A forgotten password is cleared by installing again from the web installer with "Erase device" ticked, which clears every other setting too.
 
 # Controlling the heat pump
 
@@ -193,7 +200,7 @@ A third relay can stop the heat pump, for instance wired to a safety contact of 
 
 ## Power limit (experimental)
 
-The heat pump can be capped at a power (kW) or a current (A), the kind the installer set in the unit: ESPAltherma writes the installer's "power limitation" settings in the hydro board's working memory, continuous mode and limit 1, and the unit applies them within a cycle. For solar surplus or dynamic tariffs. Tick **Power limit** under **Settings → Experimental**: the home page gets a *Power limit* card, Home Assistant a `Power limit` number entity in the unit's kind and a `Power limit on` switch; on MQTT, a value on `espaltherma/power_limit/set` and `ON`/`OFF` on `espaltherma/power_limit/on/set`. Nothing is written in the unit's memory: a restart of the heat pump brings its own settings back, and ESPAltherma applies the limit again within two minutes. Under the compressor's minimum the unit stops it instead of running below, so the value has a floor (1 kW or 4 A). The addresses are known for the same hydro board softwares as the targets below, 18002904 tested on an EAVH16 and the others from the boards' software, each awaiting a first report; 20002202 and the other boards show "not available".
+The heat pump can be capped at a power (kW) or a current (A), the kind the installer set in the unit: ESPAltherma writes the installer's "power limitation" settings in the hydro board's working memory, continuous mode and limit 1, and the unit applies them within a cycle. For solar surplus or dynamic tariffs. Tick **Power limit** under **Settings → Experimental**: the home page gets a *Power limit* card, Home Assistant a `Power limit` number entity in the unit's kind and a `Power limit on` switch; on MQTT, a value on `espaltherma/power_limit/set` and `ON`/`OFF` on `espaltherma/power_limit/on/set`. Nothing is written in the unit's memory: a restart of the heat pump brings its own settings back, and ESPAltherma applies the limit again within two minutes. Under the compressor's minimum the unit stops it instead of running below, so the value has a floor (1 kW or 4 A). A limit that is too low for a cold start, or lower than the backup heater's step, can leave the unit without heat and without an error ([measured on a unit](doc/control.md#power-limit)): the card, the entity's `blocked` attribute and the event history say when heat is asked for under a limit and the compressor has not started for 15 minutes. It works on most of the hydro board softwares of the targets below: used on units with 18002904, 17014002, 20002203, 20007903 and 22009C02, awaiting a first report on the others. On 17014004, 66F2 and 9652, and on the boards ESPAltherma does not know, the card says "not available".
 
 ## Hot water and leaving water targets (experimental)
 
@@ -205,7 +212,7 @@ When a setpoint is *weather dependent*, the hydro board of the heat pump compute
 4. For a target that changes often (an automation following the price or the solar surplus), tick **Keep the targets in the unit's working memory only**: the unit's memory is never written, ESPAltherma holds the target in its RAM and writes it again after a restart of the heat pump. It also lets the leaving water target go up to the unit's own maximum instead of the 45 °C the interface allows for the mild point of the curve.
 5. To give the unit its own curve back, click **Restore the unit's curve** on the card (ESPAltherma remembers the two points it found before its first write), press the matching button entity in Home Assistant, or send `restore` to the same MQTT topic.
 
-The addresses written depend on the software of the hydro board, read from the unit at start: only the versions whose addresses are known are accepted, nothing is written on any other. Known so far: 18002904 (tested on a unit), 17014002, 20002203, 20007902, 20017701, 20017702 and 20017705 (the leaving water target confirmed by their owners), and 17014004, 17014006, 17019A04, 20002202, 20007903, 20007904, 20017704 and 22009C02 (from the boards' software, or an owner's memory dump for 17014004 and 20002202, awaiting a first report each), 76F2 (the EHVH/EHVX/EHBH/EHBX CB series of 2014-2017, its addresses read back on an owner's unit) and 9051 (the Altherma Hybrid EHYHBH/EHYHBX, from an owner's memory dumps, both targets confirmed on that unit). If the card says "not available", please open an issue with the software version it shows and two memory dumps from the Diagnostics tab (*Memory read*, the ranges 0x0800-0x2FFF and 0x3000-0x5FFF): that is where the addresses of your software are found. What the thermostat really aims for, the hysteresis, and the other things to know are in [the details](doc/control.md#hot-water-and-leaving-water-targets).
+The addresses written depend on the software of the hydro board, read from the unit at start: only the versions whose addresses are known are accepted, nothing is written on any other. Known so far: 18002904 (tested on a unit), 17014002, 17014004, 20002203, 20007902, 20017701, 20017702 and 20017705 (the leaving water target confirmed by their owners), and 17014006, 17019A04, 20002202, 20007903, 20007904, 20017704 and 22009C02 (from the boards' software, or an owner's memory dump for 20002202, awaiting a first report each), 76F2 (the EHVH/EHVX/EHBH/EHBX CB series of 2014-2017, its addresses read back on an owner's unit), 66F2 (the ground-source EGSQH GEO2 of the same years, from an owner's memory dumps, awaiting a first report), 9652 (the 4-8 kW EHV/EHB D boards on their first software, from an owner's memory dumps, awaiting a first report), 1900C604 (the 3 kW EHFH/EHFZ DJ) and 23001602 (the ground-source EGSAH/EGSAX D, Altherma 3 GEO), both from an owner's memory dumps and awaiting a first report, and 9051 (the Altherma Hybrid EHYHBH/EHYHBX, from an owner's memory dumps, both targets confirmed on that unit). If the card says "not available", please open an issue with the software version it shows and two memory dumps from the Diagnostics tab (*Memory read*, the ranges 0x0800-0x2FFF and 0x3000-0x5FFF): that is where the addresses of your software are found. What the thermostat really aims for, the hysteresis, and the other things to know are in [the details](doc/control.md#hot-water-and-leaving-water-targets).
 
 On 20002203 the installer's field settings with a temperature (the hot water, heating and cooling curves, `[4-02]` and the leaving water ranges `[9-00]`–`[9-03]`) are read too, every ten minutes and never written, as diagnostic sensors `Setting [1-02]: Heating curve, cold end (C)` and so on: what the installer set, without a settings export.
 
@@ -226,7 +233,7 @@ strategy:
 
 The rest is in [doc/home-assistant.md](doc/home-assistant.md): the discovery details and how to clear it, a climate entity on the thermostat relay, calculating the COP, the MQTT topics, one topic per value for OpenHAB and the like, and two boards on one broker.
 
-Where the hydro board is mapped for it, the unit's own counters come along, read once a minute and published as lifetime totals: the heat produced since the installation (`Unit meter: Heat produced (kWh)`, the interface's energy data), the compressor hours in space heating, cooling and hot water, the pump hours and the compressor starts (`Unit meter: …`, the interface's operating hours). On 20002203 also the heat produced and the electricity used in each mode, the backup heater apart (`Unit meter: Heat produced, space heating (kWh)`, `Unit meter: Electricity used, hot water (kWh)` and so on), which give the unit's own COP. Mapped on every hydro board software ESPAltherma knows the targets of, on 19016505 and 23015103, and on the Altherma Hybrid (9051); checked against the interface on 20002203, 18002904 and 9051, the others await a first comparison. On the Altherma Hybrid the gas boiler comes with them: its operating hours in space heating and in hot water (`Unit meter: Boiler hours, …`), and the water pressure it measures, as `Boiler water pressure (bar)`. The registries' own "Water pressure" reads 0 on that unit, and the home page shows the boiler's in its place (see [the details](doc/control.md#the-water-pressure-of-the-altherma-hybrid)). What is known of the 20002203 board's memory: [doc/memory-20002203.md](doc/memory-20002203.md).
+Where the hydro board is mapped for it, the unit's own counters come along, read once a minute and published as lifetime totals: the heat produced since the installation (`Unit meter: Heat produced (kWh)`, the interface's energy data), the compressor hours in space heating, cooling and hot water, the pump hours and the compressor starts (`Unit meter: …`, the interface's operating hours). On 20002203 also the heat produced and the electricity used in each mode, the backup heater apart (`Unit meter: Heat produced, space heating (kWh)`, `Unit meter: Electricity used, hot water (kWh)` and so on), which give the unit's own COP. Mapped on every hydro board software ESPAltherma knows the targets of, on 19016505 and 23015103, and on the Altherma Hybrid (9051); checked against the interface on 17014002, 17014004, 18002904, 20002203, 20007902, 20007903 and 9051, the others await a first comparison. On the Altherma Hybrid the gas boiler comes with them: its operating hours in space heating and in hot water (`Unit meter: Boiler hours, …`), and the water pressure it measures, as `Boiler water pressure (bar)`. The registries' own "Water pressure" reads 0 on that unit, and the home page shows the boiler's in its place (see [the details](doc/control.md#the-water-pressure-of-the-altherma-hybrid)). What is known of the 20002203 board's memory: [doc/memory-20002203.md](doc/memory-20002203.md).
 
 # Updating
 
@@ -244,7 +251,7 @@ More in [doc/troubleshooting.md](doc/troubleshooting.md): the board restarting o
 
 # Coming from ESPAltherma 1.x
 
-Install ESPAltherma 2 with the web installer, over USB: your `setup.h` is not read anymore, everything is entered in the web interface. If you used an English definition file, Home Assistant keeps the same device and entity IDs, so your history, dashboards and automations keep working for the values you select again (except the error and thermostat values, now told apart between the outdoor and the indoor unit). If you used a translated one, the entity IDs change: [doc/upgrading-from-1.x.md](doc/upgrading-from-1.x.md) explains what to do. ESPAltherma 1.x stays on the [v1 branch](https://github.com/raomin/ESPAltherma/tree/v1).
+Install ESPAltherma 2 with the web installer, over USB: your `setup.h` is not read anymore, everything is entered in the web interface. If you used an English definition file, Home Assistant keeps the same device and entity IDs, so your history, dashboards and automations keep working for the values you select again (except the error and thermostat values, now told apart between the outdoor and the indoor unit). If you used a translated one, the entity IDs change: [doc/upgrading-from-1.x.md](doc/upgrading-from-1.x.md) explains what to do. ESPAltherma 1.x stays on the [v1 branch](https://github.com/raomin/ESPAltherma/tree/v1): if you build it from a clone of this repository, switch that clone to `v1`, since `main` is now ESPAltherma 2.
 
 # FAQ
 

@@ -36,6 +36,18 @@ void test_internal_persistence_still_round_trips_runtime_and_passwords()
     TEST_ASSERT_EQUAL_STRING(c.ctlOrigSw,restored.ctlOrigSw);TEST_ASSERT_EQUAL_STRING(c.wifiPwd,restored.wifiPwd);
     TEST_ASSERT_TRUE(restored.ctlLimitOn);TEST_ASSERT_EQUAL_FLOAT(5,restored.ctlLimitValue);TEST_ASSERT_TRUE(restored.telemetrySent);
 }
+// The transmit power goes in dBm and is kept in quarters; a value the radio does not have changes nothing (#758)
+void test_wifi_transmit_power()
+{
+    AppConfig c=running(),r;configDefaults(r);TEST_ASSERT_EQUAL(0,c.wifiTxPower);
+    JsonDocument doc;deserializeJson(doc,R"({"wifi":{"tx_power":8.5}})");configFromJson(c,doc.as<JsonVariantConst>());
+    TEST_ASSERT_EQUAL(34,c.wifiTxPower);
+    for(const char *bad:{R"({"wifi":{"tx_power":9}})",R"({"wifi":{"tx_power":-1}})",R"({"wifi":{"tx_power":80}})",R"({"wifi":{"tx_power":"x"}})",R"({"wifi":{}})"})
+    {deserializeJson(doc,bad);configFromJson(c,doc.as<JsonVariantConst>());TEST_ASSERT_EQUAL(34,c.wifiTxPower);}
+    JsonDocument out;configToJson(c,out,true,true);std::string json;serializeJson(out,json);deserializeJson(doc,json);
+    configFromJson(r,doc.as<JsonVariantConst>(),true);TEST_ASSERT_EQUAL(34,r.wifiTxPower);
+    deserializeJson(doc,R"({"wifi":{"tx_power":0}})");configFromJson(c,doc.as<JsonVariantConst>());TEST_ASSERT_EQUAL(0,c.wifiTxPower);
+}
 // A settings form works on a copy of the configuration: what the board wrote between the copy and the save stays
 void test_settings_copy_keeps_what_the_board_wrote_meanwhile()
 {
@@ -84,4 +96,4 @@ void test_external_sensor_has_one_place()
     configDefaults(c); c.indoorAux = true; JsonDocument out; configToJson(c, out, false);
     TEST_ASSERT_TRUE(out["hp"]["indoor_aux"].as<bool>()); TEST_ASSERT_FALSE(out["hp"]["outdoor_aux"].as<bool>());
 }
-int main(int,char**){UNITY_BEGIN();RUN_TEST(test_external_sensor_has_one_place);RUN_TEST(test_settings_copy_keeps_what_the_board_wrote_meanwhile);RUN_TEST(test_api_ignores_runtime_fields_in_legacy_backup_but_applies_settings);RUN_TEST(test_public_backup_omits_runtime_and_secrets);RUN_TEST(test_internal_persistence_still_round_trips_runtime_and_passwords);return UNITY_END();}
+int main(int,char**){UNITY_BEGIN();RUN_TEST(test_external_sensor_has_one_place);RUN_TEST(test_settings_copy_keeps_what_the_board_wrote_meanwhile);RUN_TEST(test_api_ignores_runtime_fields_in_legacy_backup_but_applies_settings);RUN_TEST(test_public_backup_omits_runtime_and_secrets);RUN_TEST(test_wifi_transmit_power);RUN_TEST(test_internal_persistence_still_round_trips_runtime_and_passwords);return UNITY_END();}

@@ -6,7 +6,7 @@ body:
     attributes:
       value: |
         Thanks for taking the time to report it! A suggestion has its own form; questions and model support go to the [Discussions](https://github.com/raomin/ESPAltherma/discussions).
-        Before opening an issue, have a look at the Troubleshooting section of the README: [ESPAltherma 2](https://github.com/raomin/ESPAltherma/tree/beta#troubleshooting) · [ESPAltherma 1.x](https://github.com/raomin/ESPAltherma#troubleshooting).
+        Before opening an issue, have a look at the Troubleshooting section of the README: [ESPAltherma 2](https://github.com/raomin/ESPAltherma#troubleshooting) · [ESPAltherma 1.x](https://github.com/raomin/ESPAltherma/tree/v1#troubleshooting).
 
   - type: dropdown
     id: version
@@ -22,8 +22,8 @@ body:
     id: firmware
     attributes:
       label: Firmware version
-      description: "ESPAltherma 2: Diagnostics tab, Firmware (for example 2.0.0-beta.2). ESPAltherma 1.x: the date or commit you built."
-      placeholder: 2.0.0-beta.2
+      description: "ESPAltherma 2: Diagnostics tab, Firmware (for example 2.0.0). ESPAltherma 1.x: the date or commit you built."
+      placeholder: 2.0.0
     validations:
       required: true
 

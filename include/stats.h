@@ -30,6 +30,7 @@
 
 #define STATS_RUN_RPS 3.0f
 #define STATS_TRANSIENT_S 120
+#define STATS_HEATER_PROOF_S 180 // a backup heater on with flow and no rise across it for that long is not heating
 #define STATS_MAX_HEAT_KW 30.0f // the heat a sample may show without the unit's capacity (settings.maxHeatKW narrows it)
 #define STATS_MAX_COP 11.0f
 #define STATS_CARNOT_FACTOR 0.55f
@@ -107,6 +108,11 @@ public:
   bool haveSample = false;
   float copSmoothed = NAN;
   bool lastDefrost = false;
+  // The backup heater's bit without its heat (heaterCounts)
+  bool flowSeen = false;         // the flow value read above zero once: a zero is then a stopped pump
+  uint32_t heaterColdSince = 0;  // since when the heater is on with water flowing and no rise across it (0: not)
+  bool heaterAbsent = false;     // an episode like that was seen: the bit is not counted from its first second
+  bool heaterNotHeating = false; // raised once when that is found, for the caller's event history
   bool clockSeen = false;
   bool runBeforeRestart = false; // the RTC block says a run was going on when the board restarted
   bool runStateKnown = false;    // a reading since the start told whether the compressor runs
@@ -161,6 +167,52 @@ public:
   void noReading()
   {
     heatKW = elecKW = cop = NAN;
+  }
+
+  // Whether the backup heater's bit counts as a heater that draws power. The board sets it on units that have no
+  // heater at all: during every defrost, and for hours while the thermostat is off (#717, #741: 26 kWh of
+  // electricity in a day that nothing drew). Two things tell, when the unit gives them:
+  //  - no flow: a heater is never on in standing water, so with the pump stopped the bit is a command only;
+  //  - with flow and both leaving water sensors: the one after the heater must read above the one before it. After
+  //    STATS_HEATER_PROOF_S without a third of the rise its steps should give, it is not heating.
+  // Once seen, the bit is not counted until the water does rise across the heater. A heater in the tank (ECH2O) is
+  // not on the water path: always counted, as is a unit that gives neither value.
+  bool heaterCounts(const StatsInput &in, uint32_t now)
+  {
+    bool on = in.buh == 1 || in.buh2 == 1;
+    if (!isnan(in.flow) && in.flow > 0.5f)
+      flowSeen = true; // also while the heater is off: that is when the pump is known to give a figure
+    if (!on)
+    {
+      heaterColdSince = 0;
+      return false;
+    }
+    if (settings.heaterInTank)
+      return true;
+    if (flowSeen && !isnan(in.flow) && in.flow <= 0.5f)
+    {
+      heaterColdSince = 0;
+      return false;
+    }
+    bool both = !isnan(in.flow) && in.flow > 0.5f && !isnan(in.lw) && !isnan(in.lwAfter) && in.lwAfter > 0;
+    if (!both)
+      return !heaterAbsent;
+    float kw = (in.buh == 1 ? settings.buhKW[0] : 0) + (in.buh2 == 1 ? settings.buhKW[1] : 0);
+    float expected = kw / (in.flow / 60.0f * 4.18f);
+    if (kw <= 0 || in.lwAfter - in.lw >= expected / 3)
+    {
+      heaterColdSince = 0;
+      heaterAbsent = false; // it heats
+      return true;
+    }
+    if (!heaterColdSince)
+      heaterColdSince = now ? now : 1;
+    if (!heaterAbsent && now - heaterColdSince >= STATS_HEATER_PROOF_S)
+    {
+      heaterAbsent = true;
+      heaterNotHeating = true;
+    }
+    return !heaterAbsent;
   }
 
   void update(const StatsInput &in, uint32_t epoch, uint32_t uptime)
@@ -231,7 +283,9 @@ public:
       day->running = inRun; // kept for a restart, once known (a reading without the inverter keeps the last)
     if (runNow)
       day->runSec += (uint32_t)dt;
-    if (in.buh == 1 || in.buh2 == 1) // either step: a unit can switch the second one alone (#724)
+    // either step: a unit can switch the second one alone (#724); not a bit without its heat (heaterCounts)
+    bool heater = heaterCounts(in, now);
+    if (heater)
       day->buhSec += (uint32_t)dt;
     bool defrost = in.defrost == 1;
     if (defrost && !lastDefrost)
@@ -242,7 +296,7 @@ public:
     // it is not fitted): the water the house gets, and the heater's heat counts along with its electricity. With the
     // heater in the tank that sensor is on the tank coil's return in hot water mode: the one before it is taken in
     // every mode (no switch between two sensors at each change of mode), the other only when it is the only one
-    bool buhOn = in.buh == 1 || in.buh2 == 1;
+    bool buhOn = heater;
     bool afterReads = !isnan(in.lwAfter) && in.lwAfter > 0;
     float lwOut = afterReads && !(settings.heaterInTank && (!isnan(in.lw) || mode == STATS_DHW)) ? in.lwAfter : in.lw;
     heatKW = NAN;
@@ -267,9 +321,9 @@ public:
       float kw = in.amp * v * (settings.phases == 3 ? 3.0f : 1.0f) * settings.powerFactor / 1000.0f; // the phase voltage, one phase's current
       if (runNow || (!isnan(in.flow) && in.flow > 0.5f)) // the pump also runs on its own, before and after the compressor
         kw += settings.auxW / 1000.0f;
-      if (in.buh == 1)
+      if (heater && in.buh == 1)
         kw += settings.buhKW[0];
-      if (in.buh2 == 1)
+      if (heater && in.buh2 == 1)
         kw += settings.buhKW[1];
       elecKW = kw;
     }

@@ -394,9 +394,9 @@ td.nowrap{white-space:nowrap;color:var(--ink2)}
    <svg class="pins" viewBox="0 0 360 132" aria-hidden="true" translate="no">
     <rect x="10" y="10" width="70" height="100" rx="12" class="eq"/><rect x="280" y="10" width="70" height="100" rx="12" class="eq"/>
     <text x="45" y="128" text-anchor="middle" class="tl">X10A</text><text x="315" y="128" text-anchor="middle" class="tl" id="pinBoard">ESP32</text>
-    <g class="ts"><text x="22" y="31">1 5V</text><text x="22" y="51">2 TX</text><text x="22" y="71">3 RX</text><text x="22" y="91">5 GND</text>
-    <text x="292" y="31">5V</text><text x="292" y="51" id="pinRx"></text><text x="292" y="71" id="pinTx"></text><text x="292" y="91">GND</text></g>
-    <path d="M80 26H280M80 86H280" style="stroke:var(--ink2);stroke-width:2;fill:none;opacity:.6"/><path d="M80 46H280" style="stroke:var(--hot);stroke-width:3;fill:none;stroke-linecap:round"/><path d="M80 66H280" style="stroke:var(--cold);stroke-width:3;fill:none;stroke-linecap:round"/>
+    <g class="ts"><text x="22" y="31" class="w5v">1 5V</text><text x="22" y="51">2 TX</text><text x="22" y="71">3 RX</text><text x="22" y="91">5 GND</text>
+    <text x="292" y="31" class="w5v">5V</text><text x="292" y="51" id="pinRx"></text><text x="292" y="71" id="pinTx"></text><text x="292" y="91">GND</text></g>
+    <path class="w5v" d="M80 26H280" style="stroke:var(--ink2);stroke-width:2;fill:none;opacity:.6"/><path d="M80 86H280" style="stroke:var(--ink2);stroke-width:2;fill:none;opacity:.6"/><path d="M80 46H280" style="stroke:var(--hot);stroke-width:3;fill:none;stroke-linecap:round"/><path d="M80 66H280" style="stroke:var(--cold);stroke-width:3;fill:none;stroke-linecap:round"/>
    </svg>
    <div class="row"><label class="f"><span class="k">RX pin (to X10A TX)</span><input type="number" id="sRx"></label><label class="f"><span class="k">TX pin (to X10A RX)</span><input type="number" id="sTx"></label><label class="f"><span class="k">Read every (seconds)</span><input type="number" id="sFreq" min="5"></label></div>
    <div class="row"><label class="f"><span class="k">Outdoor temperature on the home page</span><select id="sOutdoor"><option value="unit">Outdoor unit's sensor</option><option value="aux">External sensor (R6T)</option></select></label><label class="f"><span class="k">Room temperature on the home page</span><select id="sIndoor"><option value="unit">The unit's own sensor</option><option value="aux">External sensor (R6T)</option></select></label></div>
@@ -442,6 +442,8 @@ td.nowrap{white-space:nowrap;color:var(--ink2)}
    <label class="chk" id="sAdminClearL" style="display:none"><input type="checkbox" id="sAdminClear">Remove the admin password</label>
    <p class="sub">The language also names the Home Assistant sensors (in English when automatic).</p>
    <p class="sub">With an admin password, changing the settings or the firmware asks for the user name "admin" and this password.</p>
+   <label class="f"><span class="k">Wi-Fi transmit power</span><select id="sWifiTx"><option value="0">Default for this board</option><option value="8.5" translate="no">8.5 dBm</option><option value="11" translate="no">11 dBm</option><option value="13" translate="no">13 dBm</option><option value="15" translate="no">15 dBm</option><option value="17" translate="no">17 dBm</option><option value="19.5" translate="no">19.5 dBm</option></select></label>
+   <p class="sub">Some small boards, the ESP32-C3 Super Mini among them, lose the Wi-Fi at full power: try 8.5 dBm there.</p>
    <label class="chk"><input type="checkbox" id="sStatic">Static IP address</label>
    <div class="row" id="sStaticBox"><label class="f"><span class="k">IP</span><input type="text" id="sIp"></label><label class="f"><span class="k">Gateway</span><input type="text" id="sGw"></label><label class="f"><span class="k">Subnet mask</span><input type="text" id="sMask"></label><label class="f"><span class="k">DNS</span><input type="text" id="sDns1"></label></div></div>
  </div>
@@ -687,6 +689,7 @@ function renderTiles() {
   tiles.push(tile('globe', t('Address'), online(s) ? (s.net ? s.net.ip : w.ip) : '—', s.hostname + '.local'));
   tiles.push(tile('home', 'Home Assistant', m.connected ? t('Connected') : m.configured ? t('Offline') : m.off ? t('Off') : t('Not set up'), m.configured ? t('via {server}', {server: m.server}) : m.off ? t('on its own, no broker · Setup, step 2') : t('Setup, step 2')));
   if (pw && pw.vbus != null) tiles.push(tile('power', t('Power'), pw.vbus.toFixed(2) + ' V', t(pw.source) + (pw.battery != null ? ' · ' + t('battery {n} %', {n: pw.battery_level}) : '') + (pw.vbus < 4.5 ? ' · ' + t('low, on battery') : '')));
+  else if (pw && pw.battery != null) tiles.push(tile('power', t('Power'), pw.battery.toFixed(2) + ' V', t('battery {n} %', {n: pw.battery_level})));
   const togs = [];
   const tog = (on, text) => el('div', {class: 'tog' + (on ? ' on' : '')}, el('i'), text);
   if (r.safety != null) togs.push(tog(r.safety, r.safety ? t('Safety: heat pump stopped') : t('Safety off')));
@@ -858,7 +861,8 @@ function renderLimit(c) {
   const u = c.unit || 'kW';
   $('#limitUnit').textContent = u;
   if (!ready) sub.textContent = reasons[c.status] || c.status;
-  else if (c.on) sub.textContent = t('Limited to {n} {u}. The unit applies {a} {u}.', {n: c.value, u, a: c.active >= 0 ? c.active : '?'});
+  else if (c.on) sub.textContent = t('Limited to {n} {u}. The unit applies {a} {u}.', {n: c.value, u, a: c.active >= 0 ? c.active : '?'}) +
+    (c.blocked ? ' ' + t('Heat is asked for and the compressor has stayed off for more than 15 minutes under this limit: it may be too low for a start.') : '');
   else sub.textContent = t('No limit from ESPAltherma. The unit allows {min} to {max} {u}; under the compressor minimum it stops.', {min: c.min, max: c.max, u});
   const v = $('#limitVal'), on = $('#limitOn');
   v.disabled = $('#limitSet').disabled = on.disabled = !ready;
@@ -1203,10 +1207,14 @@ async function setupHp() {
     d.candidates.forEach((c, i) => box.append(el('label', {class: 'cand'}, el('input', {type: 'radio', name: 'cand', value: c.model, checked: status.hp.model === c.model || (!status.hp.model && i === 0)}), niceModel(c.model), ' ', inUse(c))));
   }
   $('#hpConfirm').hidden = false;
-  $('#tmBox').hidden = !status.telemetry_available; $('#tmOn').checked = true;
+  // Ticked for a first set-up; a board whose model was confirmed before shows its own setting (it came back ticked
+  // at every visit, and confirming switched the reports on again)
+  $('#tmBox').hidden = !status.telemetry_available; $('#tmOn').checked = !status.hp.confirmed || !!(cfg.telemetry && cfg.telemetry.enabled);
 }
 async function useModel(name) {
-  const d = {hp: {model: name, confirmed: true, labels: []}};
+  // An empty list asks for the model's recommended values: not when the model in use is confirmed again
+  const same = status.hp.confirmed && status.hp.model === name;
+  const d = {hp: same ? {model: name, confirmed: true} : {model: name, confirmed: true, labels: []}};
   const share = !$('#tmBox').hidden && $('#tmOn').checked;
   if (!$('#tmBox').hidden) d.telemetry = {enabled: share};
   try {
@@ -1311,6 +1319,7 @@ function fillSettings() {
   $('#sOutdoor').onchange = () => { if ($('#sOutdoor').value === 'aux') $('#sIndoor').value = 'unit'; };
   $('#sIndoor').onchange = () => { if ($('#sIndoor').value === 'aux') $('#sOutdoor').value = 'unit'; };
   tx('pinRx', 'G' + cfg.hp.rx); tx('pinTx', 'G' + cfg.hp.tx); tx('pinBoard', status.board || 'ESP32');
+  if (status.board === 'esp32-poe') document.querySelectorAll('.pins .w5v').forEach(e => e.style.display = 'none'); // fed by its Ethernet cable or USB: no 5V wire
   $('#sTherm').value = r.therm_pin; $('#sCool').value = r.cool_pin == null ? -1 : r.cool_pin; $('#sCoolHigh').checked = r.cool_high !== false; $('#sSg1').value = r.sg1_pin; $('#sSg2').value = r.sg2_pin; $('#sSafety').value = r.safety_pin;
   $('#sThermHigh').checked = r.therm_high; $('#sSgHigh').checked = r.sg_high; $('#sSafetyHigh').checked = r.safety_high;
   $('#sSgTimeout').value = r.sg_timeout_s || 0;
@@ -1324,7 +1333,7 @@ function fillSettings() {
   $('#sHost').value = cfg.hostname; $('#sNtp').value = cfg.ntp || ''; $('#sAdminState').textContent = cfg.admin.has_pwd ? t('(set)') : t('(none)'); $('#sAdminClearL').style.display = cfg.admin.has_pwd ? '' : 'none'; $('#sAdminClear').checked = false;
   fillLangs();
   $('#sStatic').checked = w.static; $('#sIp').value = w.ip; $('#sGw').value = w.gateway; $('#sMask').value = w.subnet; $('#sDns1').value = w.dns1;
-  $('#sStaticBox').hidden = !w.static;
+  $('#sStaticBox').hidden = !w.static; $('#sWifiTx').value = String(w.tx_power || 0);
 }
 $('#sStatic').onchange = e => $('#sStaticBox').hidden = !e.target.checked;
 $('#sSave').onclick = async () => {
@@ -1344,7 +1353,7 @@ $('#sSave').onclick = async () => {
     hostname: $('#sHost').value.trim() || 'ESPAltherma',
     ntp: $('#sNtp').value.trim(),
     lang: $('#sLang').value,
-    wifi: {static: $('#sStatic').checked, ip: $('#sIp').value, gateway: $('#sGw').value, subnet: $('#sMask').value, dns1: $('#sDns1').value},
+    wifi: {tx_power: +$('#sWifiTx').value, static: $('#sStatic').checked, ip: $('#sIp').value, gateway: $('#sGw').value, subnet: $('#sMask').value, dns1: $('#sDns1').value},
   };
   if ($('#sAdminClear').checked) d.admin = {pwd: ''}; // an empty password = none
   else if ($('#sAdmin').value) d.admin = {pwd: $('#sAdmin').value};

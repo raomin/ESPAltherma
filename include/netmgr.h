@@ -138,17 +138,31 @@ const char *wifiDisconnectName()
   return wifiLastDisconnect ? WiFi.disconnectReasonName((wifi_err_reason_t)wifiLastDisconnect) : "";
 }
 
+// The transmit power of the settings, else the board's. Some ESP32-C3 boards only hold a connection at 8.5 dBm (#758).
+void applyWifiTxPower()
+{
+#ifdef BOARD_WIFI_TX_POWER
+  wifi_power_t power = BOARD_WIFI_TX_POWER;
+#else
+  wifi_power_t power = WIFI_POWER_19_5dBm;
+#endif
+  if (config.wifiTxPower)
+    power = (wifi_power_t)config.wifiTxPower;
+  WiFi.setTxPower(power);
+}
+
 // Runs in the network event task: only logs (thread-safe) and sets flags.
 static void netEvent(arduino_event_t *e)
 {
   switch (e->event_id)
   {
-#ifdef BOARD_WIFI_TX_POWER
   case ARDUINO_EVENT_WIFI_STA_START: // the radio starts at full power again
   case ARDUINO_EVENT_WIFI_AP_START:
-    WiFi.setTxPower(BOARD_WIFI_TX_POWER);
-    break;
+#ifndef BOARD_WIFI_TX_POWER
+    if (config.wifiTxPower) // the radio's own full power otherwise
 #endif
+      applyWifiTxPower();
+    break;
   case ARDUINO_EVENT_WIFI_STA_CONNECTED:
   {
     const uint8_t *b = e->event_info.wifi_sta_connected.bssid;
@@ -417,6 +431,26 @@ void startNetworkServices()
 
 void mqttLoop()
 {
+  if (mqttFlow.clogged)
+  { // the connection takes no data (mqttguard.h): closed when that lasts, without waiting in a write
+    unsigned long at = millis();
+    if (!client.connected())
+      mqttFlow.reset();
+    else if (mqttRoom(0))
+      mqttFlowEnded = mqttFlow.clear(at);
+    else if (mqttFlow.expired(at))
+    {
+      mqttNet->stop();
+      netHistory(true, "MQTT: the broker took no data for %lu s, reconnecting (%u messages not sent)", (at - mqttFlow.since) / 1000UL, mqttFlow.held);
+      mqttFlow.reset();
+    }
+  }
+  if (mqttFlowEnded)
+  {
+    if (mqttFlowEnded >= MQTT_CLOG_SAID_MS)
+      netHistory(true, "MQTT: the broker took no data for %lu s, %u messages not sent", mqttFlowEnded / 1000UL, mqttFlow.held);
+    mqttFlowEnded = 0;
+  }
   if (mqttWriteFailed)
   { // not client.disconnect(): its DISCONNECT packet would wait 10s more
     mqttWriteFailed = false;
@@ -425,6 +459,16 @@ void mqttLoop()
       mqttNet->stop();
       netHistory(true, "MQTT: the broker stopped taking data, reconnecting");
     }
+  }
+  if (mqttDiscoverySending())
+  {
+    LOOP_STAGE("HA discovery");
+    mqttDiscoveryLoop();
+  }
+  if (mqttSetup.pending() && client.connected() && !mqttWriteFailed && !mqttDiscoverySending())
+  {
+    LOOP_STAGE("MQTT setup");
+    mqttSetup.advance(SETUP_COUNT, mqttFlowReady, mqttSetupStep);
   }
   if (!config.mqttServer[0] || config.mqttOff || client.connected())
     return;
@@ -443,6 +487,7 @@ bool mqttHistoryUp = false;
 unsigned long mqttHistoryAt = 0;
 unsigned mqttHistoryChanges = 0;
 bool mqttLastUp = false;
+unsigned long mqttChangedAt = 0;
 
 static void mqttHistory(unsigned long now)
 {
@@ -451,12 +496,19 @@ static void mqttHistory(unsigned long now)
   {
     mqttLastUp = up;
     mqttHistoryChanges++;
+    mqttChangedAt = now;
   }
   if (!config.mqttServer[0] || config.mqttOff || up == mqttHistoryUp || (mqttHistoryAt != 0 && now - mqttHistoryAt < 300000UL))
     return;
-  char changes[40] = "";
-  if (mqttHistoryChanges > 1)
-    snprintf(changes, sizeof(changes), " (%u changes in the last minutes)", mqttHistoryChanges);
+  // At most one MQTT line every five minutes: a line that waited says since when it is true. "MQTT connected"
+  // five minutes after "MQTT lost" read as five minutes without the broker, for a board back within seconds.
+  char changes[64] = "";
+  unsigned long ago = (now - mqttChangedAt) / 60000UL;
+  size_t n = 0;
+  if (ago >= 1)
+    n = snprintf(changes, sizeof(changes), ", %lu min ago", ago);
+  if (mqttHistoryChanges > 1 && n < sizeof(changes))
+    snprintf(changes + n, sizeof(changes) - n, " (%u changes in the last minutes)", mqttHistoryChanges);
   if (up)
     eventAddf("MQTT connected to %s%s", config.mqttServer, changes);
   else
@@ -473,6 +525,7 @@ void mqttReconnectNow()
     client.publish(mqttTopics.lwt, "Offline", true);
   client.disconnect();
   setupMqttClient();
+  mqttDiscovery.changed(); // another broker, or other topics
   mqttLastAttempt = 0;
 }
 

@@ -15,6 +15,14 @@
 #define UPDATE_CHECK_EVERY_MS (24UL * 3600UL * 1000UL)      // after a check
 #define UPDATE_CHECK_RETRY_MS (60UL * 60UL * 1000UL)        // after a failed attempt
 
+// How long after a failed check the next one comes: an hour, six hours, then a day. A board that never reaches the
+// site (a network without Internet access, a name it cannot resolve) tried every hour for ever, and each try holds
+// the main loop for the time the connection takes to give up (#720).
+static unsigned long updateRetryDelay(unsigned failures)
+{
+  return failures <= 1 ? UPDATE_CHECK_RETRY_MS : failures == 2 ? 6UL * UPDATE_CHECK_RETRY_MS : UPDATE_CHECK_EVERY_MS;
+}
+
 // A web update is being written while its blocks keep coming. One that went quiet this long (a browser gone without
 // the connection saying so) no longer counts, so nothing that waits for it waits for ever.
 #define UPLOAD_QUIET_MS 15000UL
