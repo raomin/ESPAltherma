@@ -22,6 +22,12 @@ ESPAltherma publishes the device discovery JSON on the MQTT topic `homeassistant
 
 To clear the configuration, for example after adding or removing some sensor, publish an empty, retained message to `homeassistant/device/espaltherma-mqtt-discovery/config`.
 
+## Water thermostats
+
+Select **DHW setpoint** and **LW setpoint (main)** in the values list to display the targets as MQTT climate entities. With the default MQTT base, their IDs are `climate.espaltherma_dhw_target` and `climate.espaltherma_lwt_target`. Select **DHW tank temp. (R5T)** and the leaving water temperature sensors (R2T and R1T) to show measured temperatures too.
+
+Each thermostat reports its setpoint without sending commands unless the corresponding [experimental target control](control.md#hot-water-and-leaving-water-targets) is enabled and ready. Then it shares the number entity's target, limits and commands in steps of 1 °C. Both thermostats show a fixed heat mode. They cannot start or stop the heat pump or indicate whether it is running.
+
 ## A climate entity
 
 To control heating through the On/Off switch, declare a Climate (aka thermostat) entity monitoring a temperature sensor.

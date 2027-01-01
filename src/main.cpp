@@ -737,8 +737,9 @@ static ValueAge valueAge(int registryID)
 // The current value of the first selected label whose name starts with one of the prefixes (NAN: none, or not a
 // number). With `stale` given, a value not read in this cycle is not taken: NAN, and *stale set when it was read
 // before. Without it, the last text whatever its age.
-static float statsValue(std::initializer_list<const char *> prefixes, bool *stale = nullptr)
+static float statsValue(std::initializer_list<const char *> prefixes, bool *stale = nullptr, bool *selected = nullptr)
 {
+  if (selected) *selected = false;
   for (const char *p : prefixes)
   {
     for (size_t i = 0; i < converter.activeCount; i++)
@@ -746,6 +747,7 @@ static float statsValue(std::initializer_list<const char *> prefixes, bool *stal
       const LabelDef &l = converter.activeLabels[i];
       if (strncasecmp(l.label, p, strlen(p)) != 0)
         continue;
+      if (selected) *selected = true; // even if this poll missed the registry
       if (stale)
       {
         ValueAge age = valueAge(l.registryID);
@@ -919,6 +921,12 @@ void meterAppendJson(char *buf, size_t size)
   }
 }
 
+static void leavingWaterReadings(float &before, float &after, bool *stale)
+{
+  before = statsValue({"Leaving water temp. before BUH", "Outlet Water Heat Exch. Temp.", "[HPSU] Tv inflow Temp", "Leaving water temp. (hydrobox)"}, stale);
+  after = statsValue({"Leaving water temp. after BUH", "Outlet Water BUH Temp.", "[HPSU] Tvbh inflow Temp"}, stale);
+}
+
 static void statsUpdate()
 {
   if (!config.statsEnabled)
@@ -929,8 +937,7 @@ static void statsUpdate()
   bool stale = false;
   in.inv = statsValue({"INV frequency", "INV Comp. Frequency"}, &stale);
   in.flow = statsValue({"Flow sensor"}, &stale);
-  in.lw = statsValue({"Leaving water temp. before BUH", "Outlet Water Heat Exch. Temp.", "[HPSU] Tv inflow Temp", "Leaving water temp. (hydrobox)"}, &stale);
-  in.lwAfter = statsValue({"Leaving water temp. after BUH", "Outlet Water BUH Temp.", "[HPSU] Tvbh inflow Temp"}, &stale);
+  leavingWaterReadings(in.lw, in.lwAfter, &stale);
   in.inlet = statsValue({"Inlet water temp", "[HPSU] Tr return Temp"}, &stale);
   in.amp = statsValue({"INV primary current"}, &stale);
   in.volt = statsValue({"Voltage (N-phase)", "Voltage (V)"}, &stale); // the Hybrid names it without the phase
@@ -1030,8 +1037,27 @@ static void limitWatchUpdate()
   }
 }
 
+// Snapshot under the values lock, then publish outside it in either MQTT output format.
+static void publishWaterTemperatures()
+{
+  bool selected[TOPICS_CLIMATE_COUNT] = {};
+  bool stale = false;
+  float before, after;
+  valuesLock();
+  float dhw = statsValue({"DHW setpoint"}, &stale, &selected[CONTROL_DHW]);
+  float lwt = statsValue({"LW setpoint (main)"}, &stale, &selected[CONTROL_LWT]);
+  float tank = statsValue({"DHW tank temp."}, &stale);
+  leavingWaterReadings(before, after, &stale);
+  valuesUnlock();
+  float outlet = after > 0 && !(strstr(config.model, "ECH2O") && isfinite(before)) ? after : before;
+  publishClimateReading(CONTROL_DHW, selected[CONTROL_DHW], dhw, tank);
+  publishClimateReading(CONTROL_LWT, selected[CONTROL_LWT], lwt, outlet);
+}
+
 void publishValues()
 {
+  if (mqttReady())
+    publishWaterTemperatures();
   valuesLock();
   statsUpdate();
   limitWatchUpdate();
