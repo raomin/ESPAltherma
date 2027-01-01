@@ -154,7 +154,7 @@ Monitoring is the main job, but ESPAltherma can also act on the heat pump:
 | Turn the heating on and off | a relay on the *external thermostat* contact of the unit | `switch.altherma`, or a climate entity built on it |
 | Smart Grid modes | two relays on the SG1 and SG2 contacts | the `Smart Grid` select |
 | Stop the heat pump | the safety relay | `Altherma Safety` |
-| Hot water and leaving water targets (experimental) | written through the diagnostic port, on supported units | two number entities |
+| Hot water and leaving water targets (experimental) | written through the diagnostic port, on supported units | [two thermostats](doc/home-assistant.md#water-thermostats) and two number entities |
 | Power limit (experimental) | the installer's power limitation settings, written through the diagnostic port | a number entity in kW or A, and a switch |
 
 Why not more? The settings you see on the user interface of the heat pump (the setpoints, the schedules, the curves) belong to that interface: it re-sends them to the hydro board every second, so anything written through the diagnostic port is overwritten at once. The relays act on the unit's own contacts instead, and the targets use the one case where the hydro board decides by itself (a weather-dependent setpoint). Everything else stays out of reach, see the [FAQ](#faq).
@@ -208,7 +208,7 @@ When a setpoint is *weather dependent*, the hydro board of the heat pump compute
 
 1. On the user interface of the heat pump, set the tank setpoint mode, or the leaving water setpoint mode of the main zone, to *weather dependent* ("loi d'eau" on a French interface).
 2. In ESPAltherma, tick the corresponding box under **Settings → Experimental**.
-3. The home page shows a *Hot water target* or *Leaving water target* card with the current target and the allowed range (the unit's own limits). Home Assistant gets a `Hot water target` and a `Leaving water target` number entity, with the MQTT topics `espaltherma/dhw_target/set` and `espaltherma/lwt_target/set`.
+3. The home page shows a *Hot water target* or *Leaving water target* card with the current target and the allowed range (the unit's own limits). Home Assistant gets a thermostat and a number entity for each enabled target, with the MQTT topics `espaltherma/dhw_target/set` and `espaltherma/lwt_target/set`.
 4. For a target that changes often (an automation following the price or the solar surplus), tick **Keep the targets in the unit's working memory only**: the unit's memory is never written, ESPAltherma holds the target in its RAM and writes it again after a restart of the heat pump. It also lets the leaving water target go up to the unit's own maximum instead of the 45 °C the interface allows for the mild point of the curve.
 5. To give the unit its own curve back, click **Restore the unit's curve** on the card (ESPAltherma remembers the two points it found before its first write), press the matching button entity in Home Assistant, or send `restore` to the same MQTT topic.
 

@@ -8,6 +8,7 @@
 
 #include "topics.h"
 #include "sgdiscovery.h"
+#include "climatediscovery.h"
 #include "relays.h"
 #include "mqttjsonbuffer.h"
 #include <atomic>
@@ -150,6 +151,10 @@ static const ControlNames CONTROL_NAMES[CONTROL_KIND_COUNT] = {{"Hot water targe
                                                                {"Cooling target", "mdi:snowflake-thermometer"}, {"Additional zone target", "mdi:heating-coil"}};
 static const char *RESTORE_NAMES[CONTROL_KIND_COUNT] = {"Restore hot water curve", "Restore leaving water curve", "Restore cooling curve",
                                                         "Restore additional zone curve"};
+static_assert(CONTROL_DHW == 0 && CONTROL_LWT == 1, "climate topic order");
+enum ClimateMode { CLIMATE_UNKNOWN, CLIMATE_ABSENT, CLIMATE_READING, CLIMATE_CONTROL };
+static ClimateMode climateMode[TOPICS_CLIMATE_COUNT] = {};
+static bool climateSelected[TOPICS_CLIMATE_COUNT] = {}; // last poll, also while the control owns the target
 bool controlDiscoveryOn[CONTROL_KIND_COUNT] = {}; // the number entity is published (with these limits)
 int controlDiscoveryMin[CONTROL_KIND_COUNT] = {}, controlDiscoveryMax[CONTROL_KIND_COUNT] = {};
 static CurveControl *const curveControls[CONTROL_KIND_COUNT] = {&dhwControl, &lwtControl, &coolControl, &addControl};
@@ -390,6 +395,8 @@ void mqttRetireDiscovery()
     for (const char *t : target)
       client.publish(t, "", true);
   }
+  for (const char *topic : mqttTopics.cfgClimate)
+    client.publish(topic, "", true);
   client.publish(mqttTopics.lwt, "Offline", true);
 }
 
@@ -479,6 +486,8 @@ static bool mqttSetupStep(int step)
     bool second = (step - SETUP_CONTROLS) % 2;
     if (!second)
     {
+      if (c->kind < TOPICS_CLIMATE_COUNT)
+        climateMode[c->kind] = CLIMATE_UNKNOWN;
       controlDiscoveryOn[c->kind] = false;
       c->changed = true;
       if (controlEnabled(*c))
@@ -853,6 +862,41 @@ void callbackControl(CurveControl &c, byte *payload, unsigned int length)
   c.request((int)value);
 }
 
+// A retained config must also be cleared after a restart with a different selection.
+static void publishClimateConfig(int k, ClimateMode mode, int low = 0, int high = 90)
+{
+  if (mode == climateMode[k] && mode != CLIMATE_CONTROL)
+    return;
+  auto &json = mqttDiscoveryJson;
+  json[0] = 0;
+  if (mode != CLIMATE_ABSENT)
+  {
+    int len = climateDiscovery(json, sizeof(json), mqttTopics, k, mode == CLIMATE_CONTROL, low, high);
+    if (!discoveryFits(len, sizeof(json), "water thermostat"))
+      return;
+  }
+  if (mqttPublish(mqttTopics.cfgClimate[k], json, true))
+    climateMode[k] = mode;
+}
+
+static void publishClimateReading(int k, bool selected, float target, float current)
+{
+  char value[16];
+  climateSelected[k] = selected;
+  // At reconnect a ready control publishes its config later in this loop.
+  const CurveControl &control = *curveControls[k];
+  if (!controlDiscoveryOn[k] && !(controlEnabled(control) && control.status == CONTROL_READY))
+  {
+    publishClimateConfig(k, selected ? CLIMATE_READING : CLIMATE_ABSENT);
+    if (!selected)
+      return;
+    snprintf(value, sizeof(value), "%.1f", target);
+    mqttPublish(mqttTopics.climateReading[k], isfinite(target) ? value : "None");
+  }
+  snprintf(value, sizeof(value), "%.1f", current);
+  mqttPublish(mqttTopics.climateCurrent[k], isfinite(current) ? value : "None");
+}
+
 // The number entity, its state and its attributes: created when the control is ready, removed when it is not.
 // Main loop only.
 void publishControl(CurveControl &c)
@@ -875,12 +919,16 @@ void publishControl(CurveControl &c)
     if (discoveryFits(jsonLen, sizeof(json), CONTROL_NAMES[k].name))
       mqttPublish(mqttTopics.cfgCtl[k], json, true);
     on = true;
+    if (k < TOPICS_CLIMATE_COUNT)
+      publishClimateConfig(k, CLIMATE_CONTROL, c.minTarget, c.maxTarget);
     controlDiscoveryMin[c.kind] = c.minTarget;
     controlDiscoveryMax[c.kind] = c.maxTarget;
   }
   else if (on && controlGone(c))
   {
     mqttPublish(mqttTopics.cfgCtl[k], "", true); // removes the entity
+    if (k < TOPICS_CLIMATE_COUNT)
+      publishClimateConfig(k, climateSelected[k] ? CLIMATE_READING : CLIMATE_ABSENT);
     on = false;
   }
   if (ready && c.target >= 0)
